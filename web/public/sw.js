@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jingyan-multi-v38';
+const CACHE_NAME = 'jingyan-multi-v39';
 const PRECACHE_URLS = [
   './',
   './index.html',
