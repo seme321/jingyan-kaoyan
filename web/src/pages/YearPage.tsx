@@ -16,13 +16,15 @@ import { useStudy } from '../context/StudyContext';
 import { Mascot } from '../components/Mascot';
 import { MathText } from '../components/MathText';
 import { FigureGallery } from '../components/FigureGallery';
+import { QuestionColorPicker } from '../components/QuestionColorPicker';
 import { scrollToElement } from '../utils/scroll';
 
 type BrowseMode = 'paper' | 'full' | 'recite';
 
 export const YearPage: React.FC = () => {
   const { currentCourse, yearsMeta, papersByYear, chapterMap } = useData();
-  const { getRecord, recordAttempt, toggleFavorite, trackQuestionReviewed } = useStudy();
+  const { getRecord, recordAttempt, toggleFavorite, setQuestionColorTag, trackQuestionReviewed } =
+    useStudy();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const readyYears = useMemo(
@@ -207,7 +209,11 @@ export const YearPage: React.FC = () => {
                   const chInfo = chapterMap[q.chapter];
 
                   return (
-                    <article key={q.id} className="q-card">
+                    <article
+                      key={q.id}
+                      className={`q-card ${rec.colorTag ? 'has-color-tag' : ''}`}
+                      data-color-tag={rec.colorTag}
+                    >
                       <div className="q-card-header">
                         <div className="q-meta-left">
                           <span className="q-no-badge">T{String(q.no).padStart(2, '0')}</span>
@@ -231,6 +237,11 @@ export const YearPage: React.FC = () => {
                         </div>
 
                         <div className="q-meta-right">
+                          <QuestionColorPicker
+                            value={rec.colorTag}
+                            onChange={(next) => setQuestionColorTag(q.id, next)}
+                            size="sm"
+                          />
                           <button
                             type="button"
                             className={`icon-action-btn ${rec.favorite ? 'fav-active' : ''}`}

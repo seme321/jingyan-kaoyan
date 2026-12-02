@@ -24,7 +24,18 @@ import { useCompanionOptional } from '../context/CompanionContext';
 import { Mascot, MascotTip } from '../components/Mascot';
 import { MathText } from '../components/MathText';
 import { FigureGallery } from '../components/FigureGallery';
-import { QUESTION_TYPE_LABELS, type Question, type QuestionType } from '../types';
+import { QuestionColorPicker } from '../components/QuestionColorPicker';
+import {
+  QUESTION_TYPE_LABELS,
+  type Question,
+  type QuestionColorTag,
+  type QuestionType,
+} from '../types';
+import {
+  isQuestionColorTag,
+  QUESTION_COLOR_MAP,
+  QUESTION_COLOR_PRESETS,
+} from '../utils/colorTags';
 
 export const PracticePage: React.FC = () => {
   const { currentCourse, allQuestions, yearsMeta, papersByYear, chapters, chapterMap } = useData();
@@ -33,6 +44,7 @@ export const PracticePage: React.FC = () => {
     getRecord,
     recordAttempt,
     toggleFavorite,
+    setQuestionColorTag,
     saveQuestionNote,
     saveQuestionDraft,
     trackQuestionReviewed,
@@ -51,13 +63,20 @@ export const PracticePage: React.FC = () => {
   const rawChapter = searchParams.get('chapter') ? Number(searchParams.get('chapter')) : 0;
   const rawType = (searchParams.get('type') as QuestionType | 'all') || 'all';
   const rawPool = searchParams.get('pool') || 'all';
+  const rawColor = searchParams.get('color') || '';
 
   const yearFilter = rawYear && papersByYear[rawYear] ? rawYear : 0;
   const chapterFilter = rawChapter && chapterMap[rawChapter] ? rawChapter : 0;
   const typeFilter: QuestionType | 'all' =
     rawType !== 'all' && availableTypes.includes(rawType) ? rawType : 'all';
-  const poolFilter: 'all' | 'unmastered' | 'wrong' | 'fav' =
-    rawPool === 'unmastered' || rawPool === 'wrong' || rawPool === 'fav' ? rawPool : 'all';
+  const poolFilter: 'all' | 'unmastered' | 'wrong' | 'fav' | 'colored' =
+    rawPool === 'unmastered' ||
+    rawPool === 'wrong' ||
+    rawPool === 'fav' ||
+    rawPool === 'colored'
+      ? rawPool
+      : 'all';
+  const colorFilter: QuestionColorTag | '' = isQuestionColorTag(rawColor) ? rawColor : '';
   const kpFilter = searchParams.get('kp') || '';
   const methodFilter = searchParams.get('method') || '';
   const paramQid = searchParams.get('qid') || '';
@@ -65,6 +84,11 @@ export const PracticePage: React.FC = () => {
   const [shuffledIds, setShuffledIds] = useState<string[] | null>(null);
   const [railExpanded, setRailExpanded] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
+  const [colorPickerOpen, setColorPickerOpen] = useState(false);
+  const [spotlightColor, setSpotlightColor] = useState<QuestionColorTag | null>(null);
+  const [colorPulse, setColorPulse] = useState<{ qid: string; seq: number } | null>(null);
+  const colorPulseTimerRef = useRef<number | null>(null);
+  const colorPulseSeqRef = useRef(0);
 
   useEffect(() => {
     setShuffledIds(null);
@@ -100,6 +124,11 @@ export const PracticePage: React.FC = () => {
       list = list.filter((q) => getRecord(q.id).inWrongBook);
     } else if (poolFilter === 'fav') {
       list = list.filter((q) => getRecord(q.id).favorite);
+    } else if (poolFilter === 'colored') {
+      list = list.filter((q) => Boolean(getRecord(q.id).colorTag));
+    }
+    if (colorFilter) {
+      list = list.filter((q) => getRecord(q.id).colorTag === colorFilter);
     }
     if (shuffledIds) {
       const orderMap = new Map(shuffledIds.map((id, i) => [id, i]));
@@ -107,7 +136,17 @@ export const PracticePage: React.FC = () => {
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allQuestions, yearFilter, chapterFilter, typeFilter, kpFilter, methodFilter, poolFilter, shuffledIds]);
+  }, [
+    allQuestions,
+    yearFilter,
+    chapterFilter,
+    typeFilter,
+    kpFilter,
+    methodFilter,
+    poolFilter,
+    colorFilter,
+    shuffledIds,
+  ]);
 
   const queueStats = useMemo(() => {
     let mastered = 0;
@@ -121,6 +160,33 @@ export const PracticePage: React.FC = () => {
     }
     return { mastered, partial, wrong, total: baseQueue.length };
   }, [baseQueue, getRecord]);
+
+  const queueColorSummary = useMemo(() => {
+    const counts: Partial<Record<QuestionColorTag, number>> = {};
+    let total = 0;
+    for (const q of baseQueue) {
+      const tag = getRecord(q.id).colorTag;
+      if (tag) {
+        counts[tag] = (counts[tag] ?? 0) + 1;
+        total++;
+      }
+    }
+    return { counts, total };
+  }, [baseQueue, getRecord]);
+
+  useEffect(() => {
+    if (spotlightColor && !queueColorSummary.counts[spotlightColor]) {
+      setSpotlightColor(null);
+    }
+  }, [spotlightColor, queueColorSummary]);
+
+  useEffect(() => {
+    return () => {
+      if (colorPulseTimerRef.current !== null) {
+        window.clearTimeout(colorPulseTimerRef.current);
+      }
+    };
+  }, []);
 
   const [currentIndex, setCurrentIndex] = useState(0);
   const [revealed, setRevealed] = useState(false);
@@ -139,7 +205,17 @@ export const PracticePage: React.FC = () => {
     }
     setCurrentIndex(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paramQid, yearFilter, chapterFilter, typeFilter, kpFilter, methodFilter, poolFilter, currentCourse.id]);
+  }, [
+    paramQid,
+    yearFilter,
+    chapterFilter,
+    typeFilter,
+    kpFilter,
+    methodFilter,
+    poolFilter,
+    colorFilter,
+    currentCourse.id,
+  ]);
 
   useEffect(() => {
     if (baseQueue.length > 0 && currentIndex >= baseQueue.length) {
@@ -169,12 +245,29 @@ export const PracticePage: React.FC = () => {
     setJudgePicked(null);
     setChoicePicked('');
     setPeekTags(false);
+    setColorPickerOpen(false);
     if (currentQuestion) {
       const rec = getRecord(currentQuestion.id);
       setNoteOpen(Boolean(rec.note));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentQuestion?.id]);
+
+  const handleColorTagChange = useCallback(
+    (qid: string, nextColor: QuestionColorTag | null) => {
+      setQuestionColorTag(qid, nextColor);
+      colorPulseSeqRef.current += 1;
+      setColorPulse({ qid, seq: colorPulseSeqRef.current });
+      if (colorPulseTimerRef.current !== null) {
+        window.clearTimeout(colorPulseTimerRef.current);
+      }
+      colorPulseTimerRef.current = window.setTimeout(() => {
+        setColorPulse(null);
+        colorPulseTimerRef.current = null;
+      }, 720);
+    },
+    [setQuestionColorTag]
+  );
 
   const goPrev = useCallback(() => {
     setCurrentIndex((idx) => (idx > 0 ? idx - 1 : idx));
@@ -232,6 +325,22 @@ export const PracticePage: React.FC = () => {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (!currentQuestion) return;
 
+      if (colorPickerOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.key === '0') {
+          e.preventDefault();
+          handleColorTagChange(currentQuestion.id, null);
+          return;
+        }
+        const digit = Number(e.key);
+        if (digit >= 1 && digit <= QUESTION_COLOR_PRESETS.length) {
+          e.preventDefault();
+          const preset = QUESTION_COLOR_PRESETS[digit - 1];
+          const curTag = getRecord(currentQuestion.id).colorTag;
+          handleColorTagChange(currentQuestion.id, curTag === preset.id ? null : preset.id);
+          return;
+        }
+      }
+
       if (e.key === 'ArrowLeft') {
         e.preventDefault();
         goPrev();
@@ -241,7 +350,10 @@ export const PracticePage: React.FC = () => {
       } else if (e.key === ' ') {
         e.preventDefault();
         toggleRevealed();
-      } else if (e.key.toLowerCase() === 's') {
+      } else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        setColorPickerOpen((v) => !v);
+      } else if (e.key.toLowerCase() === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
         toggleFavorite(currentQuestion.id);
       } else if (currentQuestion.type === 'judge' && !revealed) {
@@ -251,7 +363,18 @@ export const PracticePage: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [currentQuestion, revealed, goPrev, goNext, toggleFavorite, toggleRevealed, handleJudgeAnswer]);
+  }, [
+    currentQuestion,
+    revealed,
+    colorPickerOpen,
+    goPrev,
+    goNext,
+    toggleFavorite,
+    toggleRevealed,
+    handleJudgeAnswer,
+    handleColorTagChange,
+    getRecord,
+  ]);
 
   const handleShuffle = () => {
     const ids = baseQueue.map((q) => q.id);
@@ -353,6 +476,7 @@ export const PracticePage: React.FC = () => {
               <option value="unmastered">仅刷未掌握</option>
               <option value="wrong">仅刷错题本</option>
               <option value="fav">仅刷收藏夹</option>
+              <option value="colored">仅刷已标注颜色</option>
             </select>
 
             {(kpFilter || methodFilter) && (
@@ -362,6 +486,20 @@ export const PracticePage: React.FC = () => {
                 onClick={() => updateFilters({ kp: null, method: null })}
               >
                 <span>{kpFilter ? `考点：${kpFilter}` : `方法：${methodFilter}`}</span>
+                <X size={13} />
+              </button>
+            )}
+
+            {colorFilter && (
+              <button
+                type="button"
+                className="active-filter-chip color-filter-chip"
+                data-color-tag={colorFilter}
+                onClick={() => updateFilters({ color: null })}
+                title="点击清除颜色筛选"
+              >
+                <i className="color-chip-dot" aria-hidden="true" />
+                <span>标注：{QUESTION_COLOR_MAP[colorFilter].shortLabel}</span>
                 <X size={13} />
               </button>
             )}
@@ -459,16 +597,95 @@ export const PracticePage: React.FC = () => {
 
               {railExpanded && (
                 <div className="q-rail-drawer">
+                  {queueColorSummary.total > 0 && (
+                    <div className="q-rail-color-bar">
+                      <span className="q-rail-color-kicker">
+                        COLOR // 已标注 {queueColorSummary.total}
+                      </span>
+                      <div className="q-rail-color-pills">
+                        {QUESTION_COLOR_PRESETS.filter(
+                          (preset) => (queueColorSummary.counts[preset.id] ?? 0) > 0
+                        ).map((preset) => {
+                          const cnt = queueColorSummary.counts[preset.id] ?? 0;
+                          const isSpotlight = spotlightColor === preset.id;
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              className={`q-rail-color-pill ${isSpotlight ? 'active' : ''}`}
+                              data-color-tag={preset.id}
+                              onClick={() =>
+                                setSpotlightColor((cur) => (cur === preset.id ? null : preset.id))
+                              }
+                              title={
+                                isSpotlight
+                                  ? `取消高亮「${preset.shortLabel}」题目`
+                                  : `在矩阵中高亮「${preset.shortLabel}」题目`
+                              }
+                            >
+                              <i className="color-chip-dot" aria-hidden="true" />
+                              <span>{preset.shortLabel}</span>
+                              <span className="q-rail-color-cnt">{cnt}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {spotlightColor && (
+                        <div className="q-rail-spotlight-actions">
+                          {colorFilter !== spotlightColor && (
+                            <button
+                              type="button"
+                              className="q-rail-spotlight-btn"
+                              data-color-tag={spotlightColor}
+                              onClick={() => {
+                                const target = spotlightColor;
+                                setSpotlightColor(null);
+                                updateFilters({ color: target });
+                              }}
+                            >
+                              仅刷此色
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="q-rail-spotlight-clear"
+                            onClick={() => setSpotlightColor(null)}
+                          >
+                            取消高亮
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <div ref={railRef} className="q-rail">
                     {baseQueue.map((q, idx) => {
                       const r = getRecord(q.id);
+                      const tagPreset = r.colorTag ? QUESTION_COLOR_MAP[r.colorTag] : null;
+                      const isCurrent = idx === currentIndex;
+                      const isPulsing = colorPulse?.qid === q.id;
+                      const pulseCls = isPulsing
+                        ? colorPulse.seq % 2 === 0
+                          ? 'color-pulse-a'
+                          : 'color-pulse-b'
+                        : '';
+                      const spotlightCls = spotlightColor
+                        ? r.colorTag === spotlightColor
+                          ? 'spotlight-match'
+                          : 'spotlight-dim'
+                        : '';
                       return (
                         <button
                           key={q.id}
                           type="button"
-                          className={`q-rail-dot ${idx === currentIndex ? 'current' : ''} status-${r.status}`}
+                          className={`q-rail-dot ${isCurrent ? 'current' : ''} status-${r.status} ${
+                            r.colorTag ? 'has-color-tag' : ''
+                          } ${pulseCls} ${spotlightCls}`}
+                          data-color-tag={r.colorTag}
                           onClick={() => setCurrentIndex(idx)}
-                          title={`${q.year} 第 ${q.no} 题：${q.title}`}
+                          title={`${q.year} 第 ${q.no} 题：${q.title}${
+                            tagPreset ? ` · [${tagPreset.name}]` : ''
+                          }`}
                         >
                           {yearFilter === 0 && baseQueue.length > 30
                             ? `${String(q.year).slice(-2)}·${q.no}`
@@ -482,7 +699,16 @@ export const PracticePage: React.FC = () => {
             </div>
 
             {/* Academic Precision Question Studio Card */}
-            <article className="studio-card">
+            <article
+              className={`studio-card ${rec.colorTag ? 'has-color-tag' : ''} ${
+                colorPulse?.qid === currentQuestion.id
+                  ? colorPulse.seq % 2 === 0
+                    ? 'card-color-sweep-a'
+                    : 'card-color-sweep-b'
+                  : ''
+              }`}
+              data-color-tag={rec.colorTag}
+            >
               <div className="studio-header">
                 <div className="q-meta-left">
                   <span className="q-year-pill">{currentQuestion.year} 真题</span>
@@ -491,6 +717,19 @@ export const PracticePage: React.FC = () => {
                   </span>
                   <span className="q-score-badge">{currentQuestion.score} 分</span>
                   <span className="q-diff-badge">难度 {'★'.repeat(currentQuestion.difficulty)}</span>
+
+                  {rec.colorTag && (
+                    <button
+                      type="button"
+                      className="q-color-meta-pill"
+                      data-color-tag={rec.colorTag}
+                      onClick={() => setColorPickerOpen((v) => !v)}
+                      title="点击切换或清除标注颜色"
+                    >
+                      <i className="color-chip-dot" aria-hidden="true" />
+                      {QUESTION_COLOR_MAP[rec.colorTag].shortLabel}
+                    </button>
+                  )}
 
                   {tagsVisible ? (
                     <>
@@ -530,6 +769,14 @@ export const PracticePage: React.FC = () => {
                 </div>
 
                 <div className="q-meta-right">
+                  <QuestionColorPicker
+                    value={rec.colorTag}
+                    onChange={(next) => handleColorTagChange(currentQuestion.id, next)}
+                    open={colorPickerOpen}
+                    onOpenChange={setColorPickerOpen}
+                    showShortcutHints
+                    titleSuffix=" (快捷键 C)"
+                  />
                   <button
                     type="button"
                     className={`icon-action-btn ${rec.favorite ? 'fav-active' : ''}`}
@@ -784,7 +1031,7 @@ export const PracticePage: React.FC = () => {
 
               <div className="shortcut-footer">
                 SHORTCUTS // <kbd>←</kbd> <kbd>→</kbd> 切题 · <kbd>Space</kbd> 显隐解析 · 判断题{' '}
-                <kbd>1</kbd>/<kbd>2</kbd> · <kbd>S</kbd> 收藏
+                <kbd>1</kbd>/<kbd>2</kbd> · <kbd>C</kbd> 标注颜色 · <kbd>S</kbd> 收藏
               </div>
             </article>
           </>

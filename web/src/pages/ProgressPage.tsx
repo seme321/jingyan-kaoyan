@@ -4,6 +4,7 @@ import { Activity, CheckCircle2, ChevronDown, ChevronRight, Clock, Grid } from '
 import { useData } from '../context/DataContext';
 import { useStudy } from '../context/StudyContext';
 import { MathText } from '../components/MathText';
+import { QUESTION_COLOR_MAP } from '../utils/colorTags';
 
 export const ProgressPage: React.FC = () => {
   const { currentCourse, allQuestions, questionsById, chapters } = useData();
@@ -158,12 +159,18 @@ export const ProgressPage: React.FC = () => {
                   <div className="heatmap-grid">
                     {yrQs.map((q) => {
                       const rec = getRecord(q.id);
+                      const tagPreset = rec.colorTag ? QUESTION_COLOR_MAP[rec.colorTag] : null;
                       return (
                         <Link
                           key={q.id}
                           to={`/practice?qid=${q.id}`}
-                          className={`heatmap-cell status-${rec.status}`}
-                          title={`${q.year} 第 ${q.no} 题 (${q.score}分)：${q.title}`}
+                          className={`heatmap-cell status-${rec.status} ${
+                            rec.colorTag ? 'has-color-tag' : ''
+                          }`}
+                          data-color-tag={rec.colorTag}
+                          title={`${q.year} 第 ${q.no} 题 (${q.score}分)：${q.title}${
+                            tagPreset ? ` · [${tagPreset.name}]` : ''
+                          }`}
                         >
                           <span className="hm-no">T{q.no}</span>
                           <span className="hm-pts">{q.score}分</span>

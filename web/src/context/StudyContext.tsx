@@ -7,6 +7,7 @@ import type {
   MasteryStatus,
   MockAttempt,
   MultiCourseStudyState,
+  QuestionColorTag,
   QuestionRecord,
   StudyEvent,
 } from '../types';
@@ -96,6 +97,7 @@ interface StudyContextValue {
     extra?: { judgeChoice?: boolean | null; choice?: string; draft?: string }
   ) => void;
   toggleFavorite: (qid: string) => void;
+  setQuestionColorTag: (qid: string, colorTag: QuestionColorTag | null) => void;
   removeFromWrongBook: (qid: string, markMastered?: boolean) => void;
   addToWrongBook: (qid: string) => void;
   saveQuestionNote: (qid: string, note: string) => void;
@@ -318,6 +320,26 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [updateSlice]
   );
 
+  const setQuestionColorTag = useCallback(
+    (qid: string, colorTag: QuestionColorTag | null) => {
+      const now = Date.now();
+      updateSlice((slice) => {
+        const cur = slice.records[qid] ?? { ...EMPTY_RECORD };
+        const nextRec: QuestionRecord = { ...cur, updatedAt: now };
+        if (colorTag) {
+          nextRec.colorTag = colorTag;
+        } else {
+          delete nextRec.colorTag;
+        }
+        return {
+          ...slice,
+          records: { ...slice.records, [qid]: nextRec },
+        };
+      });
+    },
+    [updateSlice]
+  );
+
   const removeFromWrongBook = useCallback(
     (qid: string, markMastered = true) => {
       const now = Date.now();
@@ -534,6 +556,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         getRecord,
         recordAttempt,
         toggleFavorite,
+        setQuestionColorTag,
         removeFromWrongBook,
         addToWrongBook,
         saveQuestionNote,

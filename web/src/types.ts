@@ -143,10 +143,21 @@ export interface FormulaItem {
 
 export type MasteryStatus = 'unseen' | 'mastered' | 'partial' | 'wrong';
 
+export type QuestionColorTag =
+  | 'red'
+  | 'orange'
+  | 'gold'
+  | 'emerald'
+  | 'cyan'
+  | 'blue'
+  | 'purple'
+  | 'pink';
+
 export interface QuestionRecord {
   status: MasteryStatus;
   inWrongBook: boolean;
   favorite: boolean;
+  colorTag?: QuestionColorTag;
   attempts: number;
   wrongCount: number;
   lastJudgeChoice?: boolean | null;

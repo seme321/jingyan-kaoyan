@@ -15,13 +15,20 @@ import { useStudy } from '../context/StudyContext';
 import { Mascot } from '../components/Mascot';
 import { MathText } from '../components/MathText';
 import { FigureGallery } from '../components/FigureGallery';
+import { QuestionColorPicker } from '../components/QuestionColorPicker';
 
 type TabKey = 'wrong' | 'fav' | 'notes';
 
 export const WrongBookPage: React.FC = () => {
   const { currentCourse, allQuestions, chapterMap } = useData();
-  const { getRecord, removeFromWrongBook, toggleFavorite, saveQuestionNote, trackQuestionReviewed } =
-    useStudy();
+  const {
+    getRecord,
+    removeFromWrongBook,
+    toggleFavorite,
+    setQuestionColorTag,
+    saveQuestionNote,
+    trackQuestionReviewed,
+  } = useStudy();
   const [tab, setTab] = useState<TabKey>('wrong');
   const [openAns, setOpenAns] = useState<Record<string, boolean>>({});
 
@@ -129,7 +136,11 @@ export const WrongBookPage: React.FC = () => {
             const rec = getRecord(q.id);
             const isOpen = Boolean(openAns[q.id]);
             return (
-              <article key={q.id} className="q-card">
+              <article
+                key={q.id}
+                className={`q-card ${rec.colorTag ? 'has-color-tag' : ''}`}
+                data-color-tag={rec.colorTag}
+              >
                 <div className="q-card-header">
                   <div className="q-meta-left">
                     <span className="q-year-pill">{q.year} 真题</span>
@@ -144,6 +155,11 @@ export const WrongBookPage: React.FC = () => {
                   </div>
 
                   <div className="q-meta-right">
+                    <QuestionColorPicker
+                      value={rec.colorTag}
+                      onChange={(next) => setQuestionColorTag(q.id, next)}
+                      size="sm"
+                    />
                     <button
                       type="button"
                       className="btn btn-secondary btn-sm"

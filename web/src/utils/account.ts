@@ -148,7 +148,9 @@ function mergeRecord(a: QuestionRecord, b: QuestionRecord): QuestionRecord {
   const bUpdated = Number(b.updatedAt ?? 0);
   const primary = aUpdated >= bUpdated ? a : b;
   const secondary = primary === a ? b : a;
-  return {
+  const mergedColorTag =
+    aUpdated === bUpdated ? (a.colorTag ?? b.colorTag) : primary.colorTag;
+  const merged: QuestionRecord = {
     ...secondary,
     ...primary,
     attempts: Math.max(Number(a.attempts ?? 0), Number(b.attempts ?? 0)),
@@ -162,6 +164,12 @@ function mergeRecord(a: QuestionRecord, b: QuestionRecord): QuestionRecord {
     userDraft: primary.userDraft && primary.userDraft.trim() ? primary.userDraft : secondary.userDraft,
     updatedAt: Math.max(aUpdated, bUpdated),
   };
+  if (mergedColorTag) {
+    merged.colorTag = mergedColorTag;
+  } else {
+    delete merged.colorTag;
+  }
+  return merged;
 }
 
 function mergeCourseSlice(a: CourseStudySlice, b: CourseStudySlice): CourseStudySlice {
