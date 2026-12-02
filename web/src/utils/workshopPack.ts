@@ -671,6 +671,18 @@ export function formatPackSize(bytes: number): string {
 export async function fetchWorkshopCatalog(
   type?: WorkshopPackType
 ): Promise<{ packs: WorkshopCatalogItem[]; online: boolean }> {
+  let staticPacks: WorkshopCatalogItem[] = [];
+  try {
+    const res = await fetch('./data/workshop.json');
+    if (res.ok) {
+      const data = await res.json();
+      const all = Array.isArray(data?.packs) ? (data.packs as WorkshopCatalogItem[]) : [];
+      staticPacks = type ? all.filter((p) => p.type === type) : all;
+    }
+  } catch {
+    // ignore
+  }
+
   const apiBase = BRAND.workshopApiUrl;
   if (apiBase) {
     try {
@@ -680,7 +692,10 @@ export async function fetchWorkshopCatalog(
       if (res.ok && contentType.includes('application/json')) {
         const data = await res.json();
         if (Array.isArray(data?.packs)) {
-          return { packs: data.packs as WorkshopCatalogItem[], online: true };
+          const remotePacks = data.packs as WorkshopCatalogItem[];
+          const seenIds = new Set(remotePacks.map((p) => p.packId));
+          const merged = [...remotePacks, ...staticPacks.filter((p) => !seenIds.has(p.packId))];
+          return { packs: merged, online: true };
         }
       }
     } catch {
@@ -688,25 +703,20 @@ export async function fetchWorkshopCatalog(
     }
   }
 
-  try {
-    const res = await fetch('./data/workshop.json');
-    if (res.ok) {
-      const data = await res.json();
-      const all = Array.isArray(data?.packs) ? (data.packs as WorkshopCatalogItem[]) : [];
-      const filtered = type ? all.filter((p) => p.type === type) : all;
-      return { packs: filtered, online: false };
-    }
-  } catch {
-    // ignore
-  }
-  return { packs: [], online: false };
+  return { packs: staticPacks, online: false };
 }
 
 export async function downloadWorkshopPackBytes(
   pack: WorkshopCatalogItem,
   onProgress?: (received: number, total: number) => void
 ): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; error: string }> {
-  const downloadUrl = `${BRAND.workshopApiUrl}/packs/${encodeURIComponent(pack.packId)}/download`;
+  const isLocalStaticUrl =
+    pack.storageMode === 'url' &&
+    Boolean(pack.externalUrl) &&
+    (pack.externalUrl!.startsWith('./') || pack.externalUrl!.startsWith('/'));
+  const downloadUrl = isLocalStaticUrl
+    ? pack.externalUrl!
+    : `${BRAND.workshopApiUrl}/packs/${encodeURIComponent(pack.packId)}/download`;
   try {
     const res = await fetch(downloadUrl);
     if (!res.ok) {

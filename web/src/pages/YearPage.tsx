@@ -8,7 +8,9 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
+  Flag,
   Play,
+  Printer,
   Timer,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
@@ -17,7 +19,9 @@ import { Mascot } from '../components/Mascot';
 import { MathText } from '../components/MathText';
 import { FigureGallery } from '../components/FigureGallery';
 import { QuestionColorPicker } from '../components/QuestionColorPicker';
+import { ErrataReportModal } from '../components/ErrataReportModal';
 import { scrollToElement } from '../utils/scroll';
+import type { Question } from '../types';
 
 type BrowseMode = 'paper' | 'full' | 'recite';
 
@@ -37,6 +41,24 @@ export const YearPage: React.FC = () => {
 
   const [mode, setMode] = useState<BrowseMode>('paper');
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
+  const [errataTarget, setErrataTarget] = useState<Question | null>(null);
+
+  const triggerPrint = (printType: 'blank' | 'full') => {
+    const cls = printType === 'blank' ? 'print-mode-blank' : 'print-mode-with-sol';
+    if (printType === 'full') {
+      setMode('full');
+    }
+    document.body.classList.remove('print-mode-blank', 'print-mode-with-sol');
+    document.body.classList.add(cls);
+    const cleanup = () => {
+      document.body.classList.remove('print-mode-blank', 'print-mode-with-sol');
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.setTimeout(() => {
+      window.print();
+      window.setTimeout(cleanup, 1200);
+    }, 120);
+  };
 
   useEffect(() => {
     setOpenIds({});
@@ -131,7 +153,23 @@ export const YearPage: React.FC = () => {
               </button>
             </div>
 
-            <div className="paper-toolbar-actions">
+            <div className="paper-toolbar-actions no-print">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => triggerPrint('blank')}
+                title="隐藏解析并预留空白作答区，适合打印刷题或导出 PDF"
+              >
+                <Printer size={14} /> 打印空白卷
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => triggerPrint('full')}
+                title="展开全部参考答案与推导，打印为全解讲义"
+              >
+                <Printer size={14} /> 打印含全解
+              </button>
               <Link to={`/practice?year=${paper.year}`} className="btn btn-tactical btn-sm">
                 <Play size={14} /> 逐题刷本卷
               </Link>
@@ -283,6 +321,12 @@ export const YearPage: React.FC = () => {
 
                       {q.figures.length > 0 && <FigureGallery figures={q.figures} variant="exam" />}
 
+                      {q.type !== 'judge' && (
+                        <div className="print-answer-space" aria-hidden="true">
+                          <span>答题区</span>
+                        </div>
+                      )}
+
                       {showShort && (
                         <div className="q-recite-bar">
                           <span className="recite-label">核心答案：</span>
@@ -362,7 +406,16 @@ export const YearPage: React.FC = () => {
                           <div className="sol-detail-box">
                             <div className="sol-section-label-row">
                               <div className="sol-section-label">DERIVATION // 规范推导与精解</div>
-                              <span className="ai-gen-notice">AI 辅助精解 · 仅供学习参考</span>
+                              <div className="sol-topic-actions">
+                                <span className="ai-gen-notice">AI 辅助精解 · 仅供学习参考</span>
+                                <button
+                                  type="button"
+                                  className="errata-inline-btn no-print"
+                                  onClick={() => setErrataTarget(q)}
+                                >
+                                  <Flag size={12} /> 发现勘误？
+                                </button>
+                              </div>
                             </div>
                             <MathText text={q.analysis} />
                             {q.analysisFigures.length > 0 && (
@@ -388,6 +441,12 @@ export const YearPage: React.FC = () => {
           ))}
         </>
       )}
+
+      <ErrataReportModal
+        question={errataTarget}
+        course={currentCourse}
+        onClose={() => setErrataTarget(null)}
+      />
     </div>
   );
 };

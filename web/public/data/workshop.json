@@ -1,3 +1,68 @@
 {
-  "packs": []
+  "packs": [
+    {
+      "packId": "official-hydraulics-sprint",
+      "type": "course",
+      "name": "水力学高频易错概念 12 题冲刺包",
+      "version": "1.0.0",
+      "author": "鲸研专业课官方",
+      "summary": "精选历年水力学高频概念陷阱 12 题，即装即刷，独立成科。",
+      "description": "面向河海/扬大等水利考研同学的 12 道经典概念陷阱题。",
+      "license": "CC BY-NC-SA 4.0",
+      "tags": [
+        "官方精选",
+        "概念陷阱",
+        "水力学"
+      ],
+      "targetCourseId": "hydraulics-sprint",
+      "unlockMode": "direct",
+      "storageMode": "url",
+      "externalUrl": "./workshop_packs/official-hydraulics-sprint.jypack.zip",
+      "fileName": "official-hydraulics-sprint.jypack.zip",
+      "sizeBytes": 5295,
+      "sha256": "58a38574a362037ffb06d8a4e4bc775df0fae2b9e0b488ab3db548f55c1629ee",
+      "stats": {
+        "questions": 12,
+        "papers": 1,
+        "figures": 0,
+        "characters": 0
+      },
+      "featured": true,
+      "published": true,
+      "createdAt": "2026-12-03T00:00:00Z",
+      "updatedAt": "2026-12-03T00:00:00Z"
+    },
+    {
+      "packId": "official-whale-tactical-sp",
+      "type": "character",
+      "name": "深海领航鲸 · 战术涂装 SP",
+      "version": "1.0.0",
+      "author": "鲸研专业课官方",
+      "summary": "工坊官方示范角色包：解锁即得 SP 级战术涂装小胖鲸，附专属备考台词。",
+      "description": "工坊官方示范 SP 干员包，用于演示零门槛角色扩展能力。",
+      "license": "CC BY-NC-SA 4.0",
+      "tags": [
+        "官方角色",
+        "SP",
+        "即装即用"
+      ],
+      "targetCourseId": "",
+      "unlockMode": "direct",
+      "storageMode": "url",
+      "externalUrl": "./workshop_packs/official-whale-tactical-sp.jypack.zip",
+      "fileName": "official-whale-tactical-sp.jypack.zip",
+      "sizeBytes": 1911,
+      "sha256": "8b9b4be73b518b128efc510cf2bb01e23cf8e03d52d63f62a99f713d827334bd",
+      "stats": {
+        "questions": 0,
+        "papers": 0,
+        "figures": 1,
+        "characters": 1
+      },
+      "featured": true,
+      "published": true,
+      "createdAt": "2026-12-03T00:00:00Z",
+      "updatedAt": "2026-12-03T00:00:00Z"
+    }
+  ]
 }

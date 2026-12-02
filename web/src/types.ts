@@ -160,6 +160,8 @@ export interface QuestionRecord {
   colorTag?: QuestionColorTag;
   attempts: number;
   wrongCount: number;
+  reviewStage?: number;
+  nextReviewAt?: number;
   lastJudgeChoice?: boolean | null;
   lastChoice?: string;
   userDraft?: string;
@@ -184,6 +186,7 @@ export interface SectionScoreSummary {
 export interface MockAttempt {
   id: string;
   year: number;
+  label?: string;
   startedAt: number;
   submittedAt: number;
   elapsedSeconds: number;
@@ -199,6 +202,8 @@ export interface MockAttempt {
 
 export interface ActiveMockSession {
   year: number;
+  modeLabel?: string;
+  customPaper?: ExamPaper;
   startedAt: number;
   elapsedSeconds: number;
   phase: 'answering' | 'grading';

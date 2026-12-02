@@ -1,7 +1,9 @@
 import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { BarChart3, CheckCircle2, Flame, Star } from 'lucide-react';
+import { BarChart3, CheckCircle2, Flame, Star, TrendingUp } from 'lucide-react';
 import { useData } from '../context/DataContext';
+import { useStudy } from '../context/StudyContext';
+import { computeChapterRoi } from '../utils/studyIntelligence';
 
 function getScoreHeatClass(score: number): string {
   if (score <= 0) return 'score-cell score-zero';
@@ -13,6 +15,12 @@ function getScoreHeatClass(score: number): string {
 
 export const DashboardPage: React.FC = () => {
   const { currentCourse, chaptersPayload, chapters, allQuestions } = useData();
+  const { getRecord } = useStudy();
+
+  const roiTop = useMemo(
+    () => computeChapterRoi(chapters, allQuestions, getRecord).slice(0, 4),
+    [chapters, allQuestions, getRecord]
+  );
 
   const years = useMemo(
     () => Array.from(new Set(allQuestions.map((q) => q.year))).sort((a, b) => b - a),
@@ -79,6 +87,40 @@ export const DashboardPage: React.FC = () => {
             ))}
           </div>
         )}
+      </div>
+
+      <div className="card-panel">
+        <div className="panel-head-flex">
+          <h3 className="panel-title">
+            <TrendingUp size={18} className="text-yellow" /> PRIORITY // 当前最值得突击的 4 个高回报章节
+          </h3>
+          <Link to="/progress" className="btn-inline-link">
+            查看完整进度 →
+          </Link>
+        </div>
+        <div className="roi-grid">
+          {roiTop.map((r, idx) => (
+            <div key={r.chapter} className="roi-card">
+              <div className="roi-card-top">
+                <span className="hud-code">ROI #0{idx + 1}</span>
+                <span className="roi-gain-badge">+{r.expectedGain} 分空间</span>
+              </div>
+              <strong className="roi-ch-name">
+                第 {r.chapter} 章 · {r.name}
+              </strong>
+              <div className="roi-meta-line">
+                <span>年均 {r.avgScorePerYear} 分</span>
+                <span>掌握 {Math.round(r.masteryRate * 100)}%</span>
+              </div>
+              <Link
+                to={`/practice?chapter=${r.chapter}&pool=unmastered`}
+                className="btn btn-secondary btn-sm"
+              >
+                突击待掌握 ({r.unmasteredCount}) →
+              </Link>
+            </div>
+          ))}
+        </div>
       </div>
 
       <div className="card-panel">

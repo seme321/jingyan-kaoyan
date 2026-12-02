@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { HashRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { DataProvider, useData } from './context/DataContext';
 import { StudyProvider } from './context/StudyContext';
@@ -14,24 +14,27 @@ import { TacticalBackground } from './components/TacticalBackground';
 import { RouteTransitionHUD } from './components/RouteTransitionHUD';
 import { BRAND } from './brand';
 import { HomePage } from './pages/HomePage';
-import { YearPage } from './pages/YearPage';
-import { ChaptersPage } from './pages/ChaptersPage';
-import { MethodsPage } from './pages/MethodsPage';
-import { PracticePage } from './pages/PracticePage';
-import { MockPage } from './pages/MockPage';
-import { WrongBookPage } from './pages/WrongBookPage';
-import { ProgressPage } from './pages/ProgressPage';
-import { DashboardPage } from './pages/DashboardPage';
-import { FormulasPage } from './pages/FormulasPage';
-import { BoardPage } from './pages/BoardPage';
-import { AboutPage } from './pages/AboutPage';
-import { CompanionPage } from './pages/CompanionPage';
-import { WorkshopPage } from './pages/WorkshopPage';
+
+const YearPage = lazy(() => import('./pages/YearPage').then((m) => ({ default: m.YearPage })));
+const ChaptersPage = lazy(() => import('./pages/ChaptersPage').then((m) => ({ default: m.ChaptersPage })));
+const MethodsPage = lazy(() => import('./pages/MethodsPage').then((m) => ({ default: m.MethodsPage })));
+const PracticePage = lazy(() => import('./pages/PracticePage').then((m) => ({ default: m.PracticePage })));
+const MockPage = lazy(() => import('./pages/MockPage').then((m) => ({ default: m.MockPage })));
+const WrongBookPage = lazy(() => import('./pages/WrongBookPage').then((m) => ({ default: m.WrongBookPage })));
+const ProgressPage = lazy(() => import('./pages/ProgressPage').then((m) => ({ default: m.ProgressPage })));
+const DashboardPage = lazy(() => import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })));
+const FormulasPage = lazy(() => import('./pages/FormulasPage').then((m) => ({ default: m.FormulasPage })));
+const BoardPage = lazy(() => import('./pages/BoardPage').then((m) => ({ default: m.BoardPage })));
+const AboutPage = lazy(() => import('./pages/AboutPage').then((m) => ({ default: m.AboutPage })));
+const CompanionPage = lazy(() => import('./pages/CompanionPage').then((m) => ({ default: m.CompanionPage })));
+const WorkshopPage = lazy(() => import('./pages/WorkshopPage').then((m) => ({ default: m.WorkshopPage })));
+const GlobalSearchModal = lazy(() => import('./components/GlobalSearchModal'));
 
 const AppShell: React.FC = () => {
   const { loading, error, currentCourse } = useData();
   const { companion, activeMascot } = useCompanion();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const location = useLocation();
 
   useEffect(() => {
@@ -40,10 +43,24 @@ const AppShell: React.FC = () => {
     }
   }, [location.pathname, location.search]);
 
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKey);
+    return () => window.removeEventListener('keydown', onGlobalKey);
+  }, []);
+
   return (
     <div className="app-root">
       <TacticalBackground />
-      <Header onOpenSettings={() => setSettingsOpen(true)} />
+      <Header
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSearch={() => setSearchOpen(true)}
+      />
       <RouteTransitionHUD />
       <main className="main-content">
         {loading ? (
@@ -65,25 +82,34 @@ const AppShell: React.FC = () => {
           </div>
         ) : (
           <div key={`${currentCourse.id}-${location.pathname}`} className="route-stage">
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/year" element={<YearPage />} />
-              <Route path="/chapters" element={<ChaptersPage />} />
-              <Route path="/methods" element={<MethodsPage />} />
-              <Route path="/practice" element={<PracticePage />} />
-              <Route path="/mock" element={<MockPage />} />
-              <Route path="/wrong-book" element={<WrongBookPage />} />
-              <Route path="/favorites" element={<Navigate to="/wrong-book" replace />} />
-              <Route path="/progress" element={<ProgressPage />} />
-              <Route path="/dashboard" element={<DashboardPage />} />
-              <Route path="/formulas" element={<FormulasPage />} />
-              <Route path="/board" element={<BoardPage />} />
-              <Route path="/companion" element={<CompanionPage />} />
-              <Route path="/workshop" element={<WorkshopPage />} />
-              <Route path="/gallery" element={<Navigate to="/companion?tab=codex" replace />} />
-              <Route path="/about" element={<AboutPage />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+            <Suspense
+              fallback={
+                <div className="loading-screen">
+                  <Mascot pose="study" size={110} float />
+                  <span className="loading-code">SYS // LOADING MODULE</span>
+                </div>
+              }
+            >
+              <Routes>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/year" element={<YearPage />} />
+                <Route path="/chapters" element={<ChaptersPage />} />
+                <Route path="/methods" element={<MethodsPage />} />
+                <Route path="/practice" element={<PracticePage />} />
+                <Route path="/mock" element={<MockPage />} />
+                <Route path="/wrong-book" element={<WrongBookPage />} />
+                <Route path="/favorites" element={<Navigate to="/wrong-book" replace />} />
+                <Route path="/progress" element={<ProgressPage />} />
+                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/formulas" element={<FormulasPage />} />
+                <Route path="/board" element={<BoardPage />} />
+                <Route path="/companion" element={<CompanionPage />} />
+                <Route path="/workshop" element={<WorkshopPage />} />
+                <Route path="/gallery" element={<Navigate to="/companion?tab=codex" replace />} />
+                <Route path="/about" element={<AboutPage />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
           </div>
         )}
       </main>
@@ -127,6 +153,11 @@ const AppShell: React.FC = () => {
       <RewardToastHost />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <AccountModal />
+      {searchOpen && (
+        <Suspense fallback={null}>
+          <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} />
+        </Suspense>
+      )}
     </div>
   );
 };

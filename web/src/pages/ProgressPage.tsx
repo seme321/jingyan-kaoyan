@@ -1,14 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Activity, CheckCircle2, ChevronDown, ChevronRight, Clock, Grid } from 'lucide-react';
+import { Activity, CheckCircle2, ChevronDown, ChevronRight, Clock, Download, Grid, TrendingUp } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useStudy } from '../context/StudyContext';
+import { useCompanionOptional } from '../context/CompanionContext';
 import { MathText } from '../components/MathText';
 import { QUESTION_COLOR_MAP } from '../utils/colorTags';
+import { computeChapterRoi } from '../utils/studyIntelligence';
+import { exportStudyReportPng } from '../utils/studyReportExport';
 
 export const ProgressPage: React.FC = () => {
   const { currentCourse, allQuestions, questionsById, chapters } = useData();
   const { state, getRecord } = useStudy();
+  const companionCtx = useCompanionOptional();
+  const [exporting, setExporting] = useState(false);
   const activeYears = useMemo(
     () => Array.from(new Set(allQuestions.map((q) => q.year))).sort((a, b) => b - a),
     [allQuestions]
@@ -58,16 +63,70 @@ export const ProgressPage: React.FC = () => {
     return { mastered, partial, wrong, unseen, masteredScore, totalScore };
   }, [allQuestions, getRecord]);
 
+  const roiList = useMemo(
+    () => computeChapterRoi(chapters, allQuestions, getRecord),
+    [chapters, allQuestions, getRecord]
+  );
+
+  const handleExportReport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      const practiced = summary.mastered + summary.partial + summary.wrong;
+      const wrongBook = allQuestions.filter((q) => getRecord(q.id).inWrongBook).length;
+      const topChapters = roiList.slice(0, 5).map((r) => ({
+        name: `CH.${String(r.chapter).padStart(2, '0')} ${r.name}`,
+        pct: Math.round(r.masteryRate * 100),
+      }));
+      await exportStudyReportPng({
+        courseName: currentCourse.name,
+        school: currentCourse.school,
+        code: currentCourse.code,
+        daysLeft: Math.max(
+          0,
+          Math.ceil((new Date('2026-12-19T08:30:00+08:00').getTime() - Date.now()) / 86_400_000)
+        ),
+        examYear: 2027,
+        mascotName: companionCtx?.activeMascot.name || '大肥鱼',
+        mascotCode: companionCtx?.activeMascot.code || 'DF-01',
+        mascotSprite: companionCtx?.activeMascot.sprite || './mascot/hero.webp',
+        accentColor: companionCtx?.activeMascot.color || '#22c7f2',
+        practiced,
+        total: allQuestions.length,
+        mastered: summary.mastered,
+        wrongBook,
+        mockCount: state.mockHistory.length,
+        streakDays: companionCtx?.companion.checkInStreak ?? 0,
+        quote: companionCtx?.activeMascot.greetTemplate || '每天啃下几道真题，考场自然下笔有神！',
+        topChapters,
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="page-container">
       <div className="page-header-card">
         <div className="page-kicker">TELEMETRY // MASTERY MATRIX</div>
-        <h1 className="page-title">
-          <Activity size={22} className="text-emerald" /> {currentCourse.shortLabel} · 复习进度与掌握热力图
-        </h1>
-        <p className="page-desc">
-          全方位追踪「{currentCourse.name}」共 {allQuestions.length} 道真题掌握矩阵、折算分值与做题流水
-        </p>
+        <div className="header-flex">
+          <div>
+            <h1 className="page-title">
+              <Activity size={22} className="text-emerald" /> {currentCourse.shortLabel} · 复习进度与掌握热力图
+            </h1>
+            <p className="page-desc">
+              全方位追踪「{currentCourse.name}」共 {allQuestions.length} 道真题掌握矩阵、折算分值与做题流水
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn btn-tactical btn-sm"
+            disabled={exporting}
+            onClick={() => void handleExportReport()}
+          >
+            <Download size={14} /> {exporting ? '正在生成战报…' : '导出备考战报 PNG'}
+          </button>
+        </div>
 
         <div className="progress-kpi-grid">
           <div className="kpi-card c-emerald">
@@ -94,6 +153,40 @@ export const ProgressPage: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Score-Gain ROI Priority Card */}
+      {roiList.length > 0 && (
+        <div className="card-panel">
+          <div className="panel-head-flex">
+            <h3 className="panel-title">
+              <TrendingUp size={18} className="text-yellow" /> SCORE GAIN ROI // 考场提分性价比优先榜
+            </h3>
+            <span className="hud-code">预期提分空间 = 年均实考分 × (1 - 当前掌握率)</span>
+          </div>
+          <div className="roi-grid">
+            {roiList.slice(0, 4).map((r, idx) => (
+              <div key={r.chapter} className="roi-card">
+                <div className="roi-card-top">
+                  <span className="hud-code">TOP 0{idx + 1} · CH.{String(r.chapter).padStart(2, '0')}</span>
+                  <span className="roi-gain-badge">+{r.expectedGain} 分空间</span>
+                </div>
+                <strong className="roi-ch-name">{r.name}</strong>
+                <div className="roi-meta-line">
+                  <span>年均 {r.avgScorePerYear} 分</span>
+                  <span>掌握率 {Math.round(r.masteryRate * 100)}%</span>
+                  <span>待刷 {r.unmasteredCount} 题</span>
+                </div>
+                <Link
+                  to={`/practice?chapter=${r.chapter}&pool=unmastered`}
+                  className="btn btn-secondary btn-sm"
+                >
+                  优先突击本章 →
+                </Link>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Collapsible Multi-Year Compact Heatmap Matrix */}
       <div className="card-panel">

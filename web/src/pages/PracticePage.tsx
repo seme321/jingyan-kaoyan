@@ -10,11 +10,14 @@ import {
   ChevronUp,
   Eye,
   EyeOff,
+  Flag,
   Grid,
   HelpCircle,
+  Link2,
   Maximize2,
   Minimize2,
   NotebookPen,
+  PenTool,
   Shuffle,
   X,
 } from 'lucide-react';
@@ -25,6 +28,9 @@ import { Mascot, MascotTip } from '../components/Mascot';
 import { MathText } from '../components/MathText';
 import { FigureGallery } from '../components/FigureGallery';
 import { QuestionColorPicker } from '../components/QuestionColorPicker';
+import { ErrataReportModal } from '../components/ErrataReportModal';
+import { SketchPad } from '../components/SketchPad';
+import { findRelatedQuestions, isQuestionDueForReview } from '../utils/studyIntelligence';
 import {
   QUESTION_TYPE_LABELS,
   type Question,
@@ -38,7 +44,8 @@ import {
 } from '../utils/colorTags';
 
 export const PracticePage: React.FC = () => {
-  const { currentCourse, allQuestions, yearsMeta, papersByYear, chapters, chapterMap } = useData();
+  const { currentCourse, allQuestions, yearsMeta, papersByYear, chapters, chapterMap, resolveCourseAsset } =
+    useData();
   const {
     state,
     getRecord,
@@ -69,9 +76,10 @@ export const PracticePage: React.FC = () => {
   const chapterFilter = rawChapter && chapterMap[rawChapter] ? rawChapter : 0;
   const typeFilter: QuestionType | 'all' =
     rawType !== 'all' && availableTypes.includes(rawType) ? rawType : 'all';
-  const poolFilter: 'all' | 'unmastered' | 'wrong' | 'fav' | 'colored' =
+  const poolFilter: 'all' | 'unmastered' | 'wrong' | 'due' | 'fav' | 'colored' =
     rawPool === 'unmastered' ||
     rawPool === 'wrong' ||
+    rawPool === 'due' ||
     rawPool === 'fav' ||
     rawPool === 'colored'
       ? rawPool
@@ -84,6 +92,8 @@ export const PracticePage: React.FC = () => {
   const [shuffledIds, setShuffledIds] = useState<string[] | null>(null);
   const [railExpanded, setRailExpanded] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
+  const [sketchOpen, setSketchOpen] = useState(false);
+  const [errataTarget, setErrataTarget] = useState<Question | null>(null);
   const [colorPickerOpen, setColorPickerOpen] = useState(false);
   const [spotlightColor, setSpotlightColor] = useState<QuestionColorTag | null>(null);
   const [colorPulse, setColorPulse] = useState<{ qid: string; seq: number } | null>(null);
@@ -122,6 +132,8 @@ export const PracticePage: React.FC = () => {
       list = list.filter((q) => getRecord(q.id).status !== 'mastered');
     } else if (poolFilter === 'wrong') {
       list = list.filter((q) => getRecord(q.id).inWrongBook);
+    } else if (poolFilter === 'due') {
+      list = list.filter((q) => isQuestionDueForReview(getRecord(q.id)));
     } else if (poolFilter === 'fav') {
       list = list.filter((q) => getRecord(q.id).favorite);
     } else if (poolFilter === 'colored') {
@@ -323,6 +335,7 @@ export const PracticePage: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (document.querySelector('.sketchpad-fullscreen-backdrop')) return;
       if (!currentQuestion) return;
 
       if (colorPickerOpen && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -475,6 +488,7 @@ export const PracticePage: React.FC = () => {
               <option value="all">全部题目</option>
               <option value="unmastered">仅刷未掌握</option>
               <option value="wrong">仅刷错题本</option>
+              <option value="due">今日到期复习 (SRS)</option>
               <option value="fav">仅刷收藏夹</option>
               <option value="colored">仅刷已标注颜色</option>
             </select>
@@ -909,6 +923,25 @@ export const PracticePage: React.FC = () => {
                 </div>
               )}
 
+              <div className="sketch-trigger-row">
+                <button
+                  type="button"
+                  className={`btn btn-secondary btn-sm ${sketchOpen ? 'active' : ''}`}
+                  onClick={() => setSketchOpen((v) => !v)}
+                >
+                  <PenTool size={14} /> {sketchOpen ? '收起手写草稿画板' : '展开手写草稿画板（支持载入题图涂画）'}
+                </button>
+              </div>
+
+              {sketchOpen && (
+                <SketchPad
+                  questionId={currentQuestion.id}
+                  questionLabel={`${currentQuestion.year}·T${currentQuestion.no} ${currentQuestion.title}`}
+                  figures={currentQuestion.figures}
+                  resolveAsset={resolveCourseAsset}
+                />
+              )}
+
               <div className="studio-action-bar">
                 <button
                   type="button"
@@ -957,7 +990,16 @@ export const PracticePage: React.FC = () => {
                     <span className="sol-topic-title">
                       核心考点：<MathText text={currentQuestion.title} inline />
                     </span>
-                    <span className="ai-gen-notice">AI 辅助精解与自拟采分点 · 仅供学习参考</span>
+                    <div className="sol-topic-actions">
+                      <span className="ai-gen-notice">AI 辅助精解与自拟采分点 · 仅供学习参考</span>
+                      <button
+                        type="button"
+                        className="errata-inline-btn"
+                        onClick={() => setErrataTarget(currentQuestion)}
+                      >
+                        <Flag size={12} /> 发现勘误？
+                      </button>
+                    </div>
                   </div>
 
                   <div className="sol-answer-box">
@@ -1026,6 +1068,50 @@ export const PracticePage: React.FC = () => {
                       <MathText text={currentQuestion.pitfalls} />
                     </div>
                   )}
+
+                  {(() => {
+                    const related = findRelatedQuestions(currentQuestion, allQuestions, getRecord, 3);
+                    if (related.length === 0) return null;
+                    return (
+                      <div className="related-questions-box">
+                        <div className="sol-section-label">
+                          <Link2 size={13} /> RELATED // 同考点 / 同方法历年母题推荐
+                        </div>
+                        <div className="related-questions-grid">
+                          {related.map((rq) => {
+                            const rRec = getRecord(rq.id);
+                            return (
+                              <Link
+                                key={rq.id}
+                                to={`/practice?qid=${encodeURIComponent(rq.id)}`}
+                                className="related-q-card"
+                              >
+                                <div className="related-q-top">
+                                  <span className="hud-code">
+                                    {rq.year}·T{rq.no}
+                                  </span>
+                                  <span className="q-score-badge">{rq.score} 分</span>
+                                  {rRec.status !== 'unseen' && (
+                                    <span className={`q-status ${rRec.status}`}>
+                                      {rRec.status === 'mastered'
+                                        ? '掌握'
+                                        : rRec.status === 'partial'
+                                          ? '半会'
+                                          : '错题'}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="related-q-title">
+                                  <MathText text={rq.title} inline />
+                                </div>
+                                <span className="related-q-method">方法：{rq.method}</span>
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -1037,6 +1123,12 @@ export const PracticePage: React.FC = () => {
           </>
         )
       )}
+
+      <ErrataReportModal
+        question={errataTarget}
+        course={currentCourse}
+        onClose={() => setErrataTarget(null)}
+      />
     </div>
   );
 };

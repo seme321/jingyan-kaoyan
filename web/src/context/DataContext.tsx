@@ -265,32 +265,59 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         } else {
           const base = `./data/${courseId}`;
-          const [idxRes, chRes, fmRes] = await Promise.all([
-            fetch(`${base}/index.json`),
-            fetch(`${base}/chapters.json`),
-            fetch(`${base}/formulas.json`),
-          ]);
-          if (!idxRes.ok || !chRes.ok || !fmRes.ok) {
-            throw new Error(`板块「${currentCourse.name}」数据加载失败`);
-          }
-          const idxJson = (await idxRes.json()) as { availableYears: ExamYearMeta[] };
-          const chJson = (await chRes.json()) as ChaptersPayload;
-          const fmJson = (await fmRes.json()) as { formulas: FormulaItem[] };
-
-          nextYearsMeta = [...(idxJson.availableYears ?? [])];
-          nextChapters = chJson;
-          nextFormulas = [...(fmJson.formulas ?? [])];
-
-          const readyYears = nextYearsMeta.filter((y) => y.status === 'ready');
-          await Promise.all(
-            readyYears.map(async (ym) => {
-              const cleanFile = ym.dataFile.replace(/^data\//, '');
-              const pRes = await fetch(`${base}/${cleanFile}`);
-              if (pRes.ok) {
-                loadedPapers[ym.year] = (await pRes.json()) as ExamPaper;
+          let hydratedFromBundle = false;
+          try {
+            const bundleRes = await fetch(`${base}/bundle.json`);
+            const ct = bundleRes.headers.get('content-type') ?? '';
+            if (bundleRes.ok && ct.includes('application/json')) {
+              const bundle = (await bundleRes.json()) as {
+                index?: { availableYears?: ExamYearMeta[] };
+                chapters?: ChaptersPayload;
+                formulas?: { formulas?: FormulaItem[] };
+                papers?: Record<string, ExamPaper>;
+              };
+              if (bundle.index && bundle.chapters && bundle.formulas && bundle.papers) {
+                nextYearsMeta = [...(bundle.index.availableYears ?? [])];
+                nextChapters = bundle.chapters;
+                nextFormulas = [...(bundle.formulas.formulas ?? [])];
+                for (const [yrKey, paper] of Object.entries(bundle.papers)) {
+                  loadedPapers[Number(yrKey)] = paper;
+                }
+                hydratedFromBundle = true;
               }
-            })
-          );
+            }
+          } catch {
+            // Fall back to granular per-file fetches in dev mode
+          }
+
+          if (!hydratedFromBundle) {
+            const [idxRes, chRes, fmRes] = await Promise.all([
+              fetch(`${base}/index.json`),
+              fetch(`${base}/chapters.json`),
+              fetch(`${base}/formulas.json`),
+            ]);
+            if (!idxRes.ok || !chRes.ok || !fmRes.ok) {
+              throw new Error(`板块「${currentCourse.name}」数据加载失败`);
+            }
+            const idxJson = (await idxRes.json()) as { availableYears: ExamYearMeta[] };
+            const chJson = (await chRes.json()) as ChaptersPayload;
+            const fmJson = (await fmRes.json()) as { formulas: FormulaItem[] };
+
+            nextYearsMeta = [...(idxJson.availableYears ?? [])];
+            nextChapters = chJson;
+            nextFormulas = [...(fmJson.formulas ?? [])];
+
+            const readyYears = nextYearsMeta.filter((y) => y.status === 'ready');
+            await Promise.all(
+              readyYears.map(async (ym) => {
+                const cleanFile = ym.dataFile.replace(/^data\//, '');
+                const pRes = await fetch(`${base}/${cleanFile}`);
+                if (pRes.ok) {
+                  loadedPapers[ym.year] = (await pRes.json()) as ExamPaper;
+                }
+              })
+            );
+          }
         }
 
         // Overlay any enabled incremental exam packs targeting this course

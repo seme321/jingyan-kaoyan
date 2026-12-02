@@ -2,12 +2,15 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowUpDown,
   Bookmark,
   BookMarked,
   CheckCircle2,
+  Clock,
   Eye,
   NotebookPen,
   Play,
+  Printer,
   Trash2,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
@@ -16,6 +19,7 @@ import { Mascot } from '../components/Mascot';
 import { MathText } from '../components/MathText';
 import { FigureGallery } from '../components/FigureGallery';
 import { QuestionColorPicker } from '../components/QuestionColorPicker';
+import { formatReviewCountdown, isQuestionDueForReview } from '../utils/studyIntelligence';
 
 type TabKey = 'wrong' | 'fav' | 'notes';
 
@@ -30,12 +34,51 @@ export const WrongBookPage: React.FC = () => {
     trackQuestionReviewed,
   } = useStudy();
   const [tab, setTab] = useState<TabKey>('wrong');
+  const [sortMode, setSortMode] = useState<'srs' | 'year'>('srs');
   const [openAns, setOpenAns] = useState<Record<string, boolean>>({});
 
-  const wrongList = useMemo(
-    () => allQuestions.filter((q) => getRecord(q.id).inWrongBook),
-    [allQuestions, getRecord]
+  const wrongList = useMemo(() => {
+    const raw = allQuestions.filter((q) => getRecord(q.id).inWrongBook);
+    if (sortMode === 'year') {
+      return [...raw].sort((a, b) => b.year - a.year || a.no - b.no);
+    }
+    const now = Date.now();
+    return [...raw].sort((a, b) => {
+      const ra = getRecord(a.id);
+      const rb = getRecord(b.id);
+      const da = isQuestionDueForReview(ra, now) ? 0 : 1;
+      const db = isQuestionDueForReview(rb, now) ? 0 : 1;
+      if (da !== db) return da - db;
+      const na = ra.nextReviewAt ?? 0;
+      const nb = rb.nextReviewAt ?? 0;
+      if (na !== nb) return na - nb;
+      return rb.wrongCount - ra.wrongCount;
+    });
+  }, [allQuestions, getRecord, sortMode]);
+
+  const dueList = useMemo(
+    () => wrongList.filter((q) => isQuestionDueForReview(getRecord(q.id))),
+    [wrongList, getRecord]
   );
+
+  const triggerPrintWrongBook = (withSolutions: boolean) => {
+    const cls = withSolutions ? 'print-mode-with-sol' : 'print-mode-blank';
+    if (withSolutions) {
+      const allOpen: Record<string, boolean> = {};
+      for (const q of activeList) allOpen[q.id] = true;
+      setOpenAns(allOpen);
+    }
+    document.body.classList.remove('print-mode-blank', 'print-mode-with-sol');
+    document.body.classList.add(cls);
+    const cleanup = () => {
+      document.body.classList.remove('print-mode-blank', 'print-mode-with-sol');
+    };
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.setTimeout(() => {
+      window.print();
+      window.setTimeout(cleanup, 1200);
+    }, 120);
+  };
 
   const favList = useMemo(
     () => allQuestions.filter((q) => getRecord(q.id).favorite),
@@ -89,13 +132,42 @@ export const WrongBookPage: React.FC = () => {
         </div>
 
         {tab === 'wrong' && wrongList.length > 0 && (
-          <div className="review-cta-bar">
+          <div className="review-cta-bar no-print">
             <span>
-              PENDING // 共 <strong className="font-mono text-coral">{wrongList.length}</strong> 道待攻克错题 / 半会题
+              SRS // 共 <strong className="font-mono text-coral">{wrongList.length}</strong> 道错题，其中{' '}
+              <strong className="font-mono text-yellow">{dueList.length}</strong> 道今日到期需复习
             </span>
-            <Link to="/practice?pool=wrong" className="btn btn-tactical btn-sm">
-              <Play size={14} /> 集中重刷全部错题
-            </Link>
+            <div className="review-cta-actions">
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setSortMode((s) => (s === 'srs' ? 'year' : 'srs'))}
+              >
+                <ArrowUpDown size={13} /> {sortMode === 'srs' ? '遗忘曲线优先' : '按真题年份'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => triggerPrintWrongBook(false)}
+              >
+                <Printer size={13} /> 打印错题空白卷
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => triggerPrintWrongBook(true)}
+              >
+                <Printer size={13} /> 打印含答案笔记
+              </button>
+              {dueList.length > 0 && (
+                <Link to="/practice?pool=due" className="btn btn-primary btn-sm">
+                  <Clock size={14} /> 复习今日到期 ({dueList.length})
+                </Link>
+              )}
+              <Link to="/practice?pool=wrong" className="btn btn-tactical btn-sm">
+                <Play size={14} /> 重刷全部错题
+              </Link>
+            </div>
           </div>
         )}
         {tab === 'fav' && favList.length > 0 && (
@@ -152,6 +224,14 @@ export const WrongBookPage: React.FC = () => {
                     {rec.wrongCount > 0 && (
                       <span className="wrong-count-pill">累计错 {rec.wrongCount} 次</span>
                     )}
+                    {tab === 'wrong' && (() => {
+                      const srs = formatReviewCountdown(rec);
+                      return (
+                        <span className={`srs-pill ${srs.isDue ? 'due' : 'scheduled'}`}>
+                          <Clock size={11} /> {srs.label}
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   <div className="q-meta-right">
@@ -217,6 +297,12 @@ export const WrongBookPage: React.FC = () => {
                 )}
 
                 {q.figures.length > 0 && <FigureGallery figures={q.figures} variant="exam" />}
+
+                {q.type !== 'judge' && (
+                  <div className="print-answer-space" aria-hidden="true">
+                    <span>订正作答区</span>
+                  </div>
+                )}
 
                 {(rec.note || tab === 'notes') && (
                   <div className="personal-note-box" style={{ marginTop: '0.85rem' }}>

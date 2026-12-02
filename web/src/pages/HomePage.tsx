@@ -7,8 +7,10 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  Clock,
   Compass,
   Copy,
+  Download,
   FileSpreadsheet,
   Fish,
   Flame,
@@ -26,6 +28,8 @@ import { useCompanion } from '../context/CompanionContext';
 import { BRAND } from '../brand';
 import { Mascot } from '../components/Mascot';
 import { copyText } from '../utils/clipboard';
+import { isQuestionDueForReview } from '../utils/studyIntelligence';
+import { exportStudyReportPng } from '../utils/studyReportExport';
 
 function getExamCountdown(): { examYear: number; dateStr: string; daysLeft: number } {
   const now = new Date();
@@ -70,6 +74,7 @@ export const HomePage: React.FC = () => {
   const countdown = useMemo(getExamCountdown, []);
   const [copiedQq, setCopiedQq] = useState(false);
   const [quipIdx, setQuipIdx] = useState<number>(-1);
+  const [exportingReport, setExportingReport] = useState(false);
 
   const handleCopyQq = async () => {
     const ok = await copyText(BRAND.qqGroup);
@@ -84,13 +89,17 @@ export const HomePage: React.FC = () => {
     let partial = 0;
     let wrong = 0;
     let wrongBook = 0;
+    let dueCount = 0;
     let fav = 0;
     for (const q of allQuestions) {
       const r = getRecord(q.id);
       if (r.status === 'mastered') mastered++;
       else if (r.status === 'partial') partial++;
       else if (r.status === 'wrong') wrong++;
-      if (r.inWrongBook) wrongBook++;
+      if (r.inWrongBook) {
+        wrongBook++;
+        if (isQuestionDueForReview(r)) dueCount++;
+      }
       if (r.favorite) fav++;
     }
     const practiced = mastered + partial + wrong;
@@ -102,6 +111,7 @@ export const HomePage: React.FC = () => {
       partial,
       wrong,
       wrongBook,
+      dueCount,
       fav,
       uniqueMethods,
     };
@@ -222,6 +232,48 @@ export const HomePage: React.FC = () => {
               <Link to="/formulas" className="btn btn-ghost btn-lg">
                 <FileSpreadsheet size={16} /> 公式闪卡 ({formulas.length})
               </Link>
+              <button
+                type="button"
+                className="btn btn-ghost btn-lg"
+                disabled={exportingReport}
+                onClick={async () => {
+                  if (exportingReport) return;
+                  setExportingReport(true);
+                  try {
+                    const topChapters = chapters.slice(0, 5).map((ch) => {
+                      const qs = allQuestions.filter((q) => q.chapter === ch.chapter);
+                      const m = qs.filter((q) => getRecord(q.id).status === 'mastered').length;
+                      return {
+                        name: `CH.${String(ch.chapter).padStart(2, '0')} ${ch.name}`,
+                        pct: qs.length > 0 ? Math.round((m / qs.length) * 100) : 0,
+                      };
+                    });
+                    await exportStudyReportPng({
+                      courseName: currentCourse.name,
+                      school: currentCourse.school,
+                      code: currentCourse.code,
+                      daysLeft: countdown.daysLeft,
+                      examYear: countdown.examYear,
+                      mascotName: activeMascot.name,
+                      mascotCode: activeMascot.code,
+                      mascotSprite: activeMascot.sprite,
+                      accentColor: activeMascot.color,
+                      practiced: stats.practiced,
+                      total: stats.total,
+                      mastered: stats.mastered,
+                      wrongBook: stats.wrongBook,
+                      mockCount: state.mockHistory.length,
+                      streakDays: companion.checkInStreak,
+                      quote: activeMascot.greetTemplate,
+                      topChapters,
+                    });
+                  } finally {
+                    setExportingReport(false);
+                  }
+                }}
+              >
+                <Download size={16} /> {exportingReport ? '生成战报中…' : '生成备考战报'}
+              </button>
             </div>
           </div>
 
@@ -330,7 +382,14 @@ export const HomePage: React.FC = () => {
               </span>
               <span className="telemetry-unit">{stats.wrongBook > 0 ? 'PENDING' : 'CLEAR'}</span>
             </div>
-            <span className="telemetry-lbl">错题待攻克</span>
+            <span className="telemetry-lbl">
+              错题待攻克
+              {stats.dueCount > 0 && (
+                <Link to="/practice?pool=due" className="home-due-pill">
+                  <Clock size={11} /> 今日到期 {stats.dueCount} 题
+                </Link>
+              )}
+            </span>
             <span className={`telemetry-bar ${stats.wrongBook > 0 ? 'warn' : 'ok'}`}>
               <i style={{ width: `${stats.wrongBook > 0 ? Math.max(8, wrongPct) : 100}%` }} />
             </span>

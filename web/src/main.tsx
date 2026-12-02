@@ -12,6 +12,7 @@ import './styles/shell.css';
 import './styles/pages.css';
 import './styles/companion.css';
 import './styles/gacha.css';
+import './styles/upgrades.css';
 import App from './App';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

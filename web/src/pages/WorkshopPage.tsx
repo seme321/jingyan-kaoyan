@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -30,6 +30,8 @@ import {
   formatPackSize,
 } from '../utils/workshopPack';
 
+const WorkshopPackBuilderModal = lazy(() => import('../components/WorkshopPackBuilderModal'));
+
 type WorkshopTab = 'all' | 'course_all' | 'character' | 'installed';
 
 interface WorkshopBanner {
@@ -49,7 +51,11 @@ const PACK_TYPE_META: Record<
 };
 
 function getDownloadHref(pack: WorkshopCatalogItem, online: boolean): string {
-  if (!online && pack.storageMode === 'url' && pack.externalUrl) {
+  if (
+    pack.storageMode === 'url' &&
+    pack.externalUrl &&
+    (!online || pack.externalUrl.startsWith('./') || pack.externalUrl.startsWith('/'))
+  ) {
     return pack.externalUrl;
   }
   return `${BRAND.workshopApiUrl}/packs/${encodeURIComponent(pack.packId)}/download`;
@@ -76,6 +82,7 @@ export const WorkshopPage: React.FC = () => {
   const [catalogLoading, setCatalogLoading] = useState(true);
 
   const [showGuide, setShowGuide] = useState(false);
+  const [builderOpen, setBuilderOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
 
   const [importingLocal, setImportingLocal] = useState(false);
@@ -325,6 +332,14 @@ export const WorkshopPage: React.FC = () => {
             >
               <FolderUp size={15} />
               <span>{importingLocal ? '正在解析导入…' : '从本地导入 .jypack.zip'}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => setBuilderOpen(true)}
+            >
+              <Sparkles size={15} />
+              <span>在线制作资源包</span>
             </button>
             <button
               type="button"
@@ -806,6 +821,25 @@ export const WorkshopPage: React.FC = () => {
         onClose={() => setAdminOpen(false)}
         onCatalogChanged={() => void loadCatalog()}
       />
+
+      {builderOpen && (
+        <Suspense fallback={null}>
+          <WorkshopPackBuilderModal
+            open={builderOpen}
+            onClose={() => setBuilderOpen(false)}
+            onInstallBytes={async (bytes) => {
+              const res = await installPackFromBytes(bytes, 'local');
+              if (res.ok) {
+                setBanner({
+                  kind: 'ok',
+                  text: '已安装自制资源包！',
+                });
+              }
+              return res;
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

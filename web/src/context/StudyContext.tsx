@@ -11,6 +11,7 @@ import type {
   QuestionRecord,
   StudyEvent,
 } from '../types';
+import { DAY_MS, getNextReviewTimestamp } from '../utils/studyIntelligence';
 import { useData } from './DataContext';
 
 const STORAGE_KEY_V2 = 'jingyan_study_multi_v2';
@@ -271,12 +272,28 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       updateSlice((slice) => {
         const cur = slice.records[qid] ?? { ...EMPTY_RECORD };
         const isWrongOrPartial = status === 'wrong' || status === 'partial';
+        const nextStage =
+          status === 'wrong'
+            ? 0
+            : status === 'partial'
+              ? Math.max(0, cur.reviewStage ?? 0)
+              : cur.inWrongBook
+                ? Math.min((cur.reviewStage ?? 0) + 1, 4)
+                : cur.reviewStage;
+        const nextReviewAt =
+          status === 'wrong' || status === 'partial'
+            ? now + DAY_MS
+            : cur.inWrongBook && nextStage !== undefined
+              ? getNextReviewTimestamp(nextStage, now)
+              : cur.nextReviewAt;
         const nextRec: QuestionRecord = {
           ...cur,
           status,
           inWrongBook: status === 'mastered' ? cur.inWrongBook : isWrongOrPartial || cur.inWrongBook,
           attempts: cur.attempts + 1,
           wrongCount: cur.wrongCount + (status === 'wrong' ? 1 : 0),
+          reviewStage: nextStage,
+          nextReviewAt,
           lastJudgeChoice: extra?.judgeChoice !== undefined ? extra.judgeChoice : cur.lastJudgeChoice,
           lastChoice: extra?.choice !== undefined ? extra.choice : cur.lastChoice,
           userDraft: extra?.draft !== undefined ? extra.draft : cur.userDraft,
@@ -346,16 +363,18 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const wasInWrongBook = Boolean(multiRef.current.courses[cid]?.records?.[qid]?.inWrongBook);
       updateSlice((slice) => {
         const cur = slice.records[qid] ?? { ...EMPTY_RECORD };
+        const nextRec: QuestionRecord = {
+          ...cur,
+          inWrongBook: false,
+          status: markMastered ? 'mastered' : cur.status,
+          updatedAt: now,
+        };
+        delete nextRec.nextReviewAt;
         return {
           ...slice,
           records: {
             ...slice.records,
-            [qid]: {
-              ...cur,
-              inWrongBook: false,
-              status: markMastered ? 'mastered' : cur.status,
-              updatedAt: now,
-            },
+            [qid]: nextRec,
           },
         };
       });

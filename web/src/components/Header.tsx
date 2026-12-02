@@ -16,6 +16,7 @@ import {
   Menu,
   Moon,
   Package,
+  Search,
   Settings,
   Sparkles,
   Sun,
@@ -33,11 +34,12 @@ import { WhaleLogo } from './WhaleLogo';
 
 interface HeaderProps {
   onOpenSettings: () => void;
+  onOpenSearch: () => void;
 }
 
 const MATRIX_PATHS = ['/chapters', '/methods', '/dashboard'];
 
-export const Header: React.FC<HeaderProps> = ({ onOpenSettings }) => {
+export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenSearch }) => {
   const { state, resolvedTheme, updateSettings } = useStudy();
   const { courses, currentCourse, setCourseId, questionsById, hasUnreadAnnouncement } = useData();
   const companionCtx = useCompanionOptional();
@@ -235,6 +237,21 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings }) => {
                     <span className="nav-drop-desc">历年各章实考分值热力矩阵与规律对照</span>
                   </span>
                 </NavLink>
+
+                <NavLink
+                  to="/formulas?tab=lab"
+                  className="nav-drop-item"
+                >
+                  <span className="nav-drop-icon text-emerald">
+                    <Sparkles size={15} />
+                  </span>
+                  <span className="nav-drop-text">
+                    <span className="nav-drop-title">
+                      水力学交互实验室 <span className="nav-drop-code">LAB</span>
+                    </span>
+                    <span className="nav-drop-desc">水面线判别、曲面压力体与水头线动态演示</span>
+                  </span>
+                </NavLink>
               </div>
             )}
           </div>
@@ -258,6 +275,17 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings }) => {
         </nav>
 
         <div className="header-actions">
+          <button
+            type="button"
+            className="nav-util-chip nav-search-chip"
+            onClick={onOpenSearch}
+            title="全站真题、公式与笔记秒搜 (Ctrl+K)"
+            aria-label="全局搜索"
+          >
+            <Search size={13} />
+            <span className="nav-search-lbl">搜索</span>
+            <kbd className="nav-search-kbd">Ctrl+K</kbd>
+          </button>
           {companionCtx && (
             <NavLink
               to="/companion"
@@ -417,6 +445,20 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings }) => {
           <NavLink to="/formulas" className="mobile-nav-link">
             <FileSpreadsheet size={16} /> 06 · 核心公式速记手册
           </NavLink>
+          <NavLink to="/formulas?tab=lab" className="mobile-nav-link">
+            <Sparkles size={16} /> 06B · 水力学交互实验室
+          </NavLink>
+          <button
+            type="button"
+            className="mobile-nav-link"
+            style={{ width: '100%', textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer' }}
+            onClick={() => {
+              setMobileOpen(false);
+              onOpenSearch();
+            }}
+          >
+            <Search size={16} /> 全局秒搜真题与公式 (Ctrl+K)
+          </button>
           <NavLink to="/progress" className="mobile-nav-link">
             <Activity size={16} /> 我的进度与掌握热力图
           </NavLink>

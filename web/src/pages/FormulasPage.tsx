@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   ChevronLeft,
   ChevronRight,
@@ -8,6 +8,7 @@ import {
   Layers,
   RotateCw,
   Search,
+  Sparkles,
   Star,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
@@ -16,17 +17,36 @@ import { useCompanionOptional } from '../context/CompanionContext';
 import { Mascot } from '../components/Mascot';
 import { KaTeXFormula, MathText } from '../components/MathText';
 
+const HydraulicsLab = lazy(() => import('../components/HydraulicsLab'));
+
 export const FormulasPage: React.FC = () => {
   const { currentCourse, formulas, chapters, chapterMap } = useData();
   const { state, toggleFavoriteFormula } = useStudy();
   const companionCtx = useCompanionOptional();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [chapterFilter, setChapterFilter] = useState<number>(0);
   const [onlyFav, setOnlyFav] = useState(false);
-  const [query, setQuery] = useState('');
-  const [cardMode, setCardMode] = useState(false);
+  const [query, setQuery] = useState(() => searchParams.get('q') || '');
+  const [viewMode, setViewMode] = useState<'list' | 'cards' | 'lab'>(() =>
+    searchParams.get('tab') === 'lab' ? 'lab' : 'list'
+  );
   const [cardIdx, setCardIdx] = useState(0);
   const [cardFlipped, setCardFlipped] = useState(false);
+
+  useEffect(() => {
+    const qParam = searchParams.get('q');
+    const tabParam = searchParams.get('tab');
+    if (qParam !== null) {
+      setQuery(qParam);
+      if (tabParam !== 'lab') setViewMode('list');
+    }
+    if (tabParam === 'lab') {
+      setViewMode('lab');
+    }
+  }, [searchParams]);
+
+  const cardMode = viewMode === 'cards';
 
   const filtered = useMemo(() => {
     return formulas.filter((f) => {
@@ -95,25 +115,42 @@ export const FormulasPage: React.FC = () => {
           <div className="seg-group">
             <button
               type="button"
-              className={`seg-btn ${!cardMode ? 'active' : ''}`}
-              onClick={() => setCardMode(false)}
+              className={`seg-btn ${viewMode === 'list' ? 'active' : ''}`}
+              onClick={() => {
+                setViewMode('list');
+                if (searchParams.get('tab') === 'lab') setSearchParams({}, { replace: true });
+              }}
             >
               <Layers size={14} /> 列表精读
             </button>
             <button
               type="button"
-              className={`seg-btn ${cardMode ? 'active' : ''}`}
-              onClick={() => setCardMode(true)}
+              className={`seg-btn ${viewMode === 'cards' ? 'active' : ''}`}
+              onClick={() => {
+                setViewMode('cards');
+                if (searchParams.get('tab') === 'lab') setSearchParams({}, { replace: true });
+              }}
             >
               <RotateCw size={14} /> 3D 闪卡抽背
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${viewMode === 'lab' ? 'active' : ''}`}
+              onClick={() => {
+                setViewMode('lab');
+                setSearchParams({ tab: 'lab' }, { replace: true });
+              }}
+            >
+              <Sparkles size={14} /> 交互实验室
             </button>
           </div>
         </div>
 
-        <div
-          className="practice-filter-bar"
-          style={{ marginTop: '0.95rem', padding: 0, border: 'none', background: 'transparent', boxShadow: 'none' }}
-        >
+        {viewMode !== 'lab' && (
+          <div
+            className="practice-filter-bar"
+            style={{ marginTop: '0.95rem', padding: 0, border: 'none', background: 'transparent', boxShadow: 'none' }}
+          >
           <div className="filter-selects">
             <select
               className="ui-select"
@@ -148,9 +185,21 @@ export const FormulasPage: React.FC = () => {
             />
           </div>
         </div>
+        )}
       </div>
 
-      {filtered.length === 0 ? (
+      {viewMode === 'lab' ? (
+        <Suspense
+          fallback={
+            <div className="loading-screen">
+              <Mascot pose="study" size={110} float />
+              <span className="loading-code">SYS // LOADING INTERACTIVE LAB</span>
+            </div>
+          }
+        >
+          <HydraulicsLab />
+        </Suspense>
+      ) : filtered.length === 0 ? (
         <div className="empty-state-card">
           <Mascot pose="think" size={120} />
           <span className="hud-code">QUERY // ZERO_MATCH</span>

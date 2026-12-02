@@ -8,8 +8,10 @@ import {
   Clock,
   Flag,
   Pause,
+  PenTool,
   Play,
   Send,
+  Sparkles,
   Timer,
   X,
 } from 'lucide-react';
@@ -18,7 +20,9 @@ import { useStudy } from '../context/StudyContext';
 import { Mascot } from '../components/Mascot';
 import { MathText } from '../components/MathText';
 import { FigureGallery } from '../components/FigureGallery';
+import { SketchPad } from '../components/SketchPad';
 import { scrollToElement } from '../utils/scroll';
+import { generateSmartMockPaper, type SmartMockPreset } from '../utils/studyIntelligence';
 import type { ActiveMockSession, MockAttempt, Question, SectionScoreSummary } from '../types';
 
 function formatSeconds(sec: number): string {
@@ -54,8 +58,10 @@ function getRankGrade(pct: number): { rank: string; label: string } {
 }
 
 export const MockPage: React.FC = () => {
-  const { currentCourse, yearsMeta, papersByYear, chapterMap } = useData();
-  const { state, setActiveMock, saveMockAttempt, recordAttempt, trackQuestionReviewed } = useStudy();
+  const { currentCourse, yearsMeta, papersByYear, allQuestions, chapterMap, resolveCourseAsset } =
+    useData();
+  const { state, getRecord, setActiveMock, saveMockAttempt, recordAttempt, trackQuestionReviewed } =
+    useStudy();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const readyYears = useMemo(
@@ -71,10 +77,12 @@ export const MockPage: React.FC = () => {
         ? state.activeMock.year
         : firstReady;
 
-  const paper = papersByYear[selectedYear];
+  const customPaper = state.activeMock?.customPaper;
+  const paper = customPaper ?? papersByYear[selectedYear];
 
   const [paused, setPaused] = useState(false);
   const [finishedAttempt, setFinishedAttempt] = useState<MockAttempt | null>(null);
+  const [openSketchIds, setOpenSketchIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (urlYearParam && !papersByYear[urlYearParam] && firstReady) {
@@ -87,7 +95,10 @@ export const MockPage: React.FC = () => {
     setPaused(false);
   }, [currentCourse.id]);
 
-  const session = state.activeMock?.year === paper?.year ? state.activeMock : null;
+  const session =
+    state.activeMock && (state.activeMock.customPaper ? true : state.activeMock.year === paper?.year)
+      ? state.activeMock
+      : null;
 
   useEffect(() => {
     if (!session || session.phase !== 'answering' || paused) return;
@@ -117,6 +128,41 @@ export const MockPage: React.FC = () => {
     };
     setFinishedAttempt(null);
     setPaused(false);
+    setOpenSketchIds({});
+    setActiveMock(fresh);
+  };
+
+  const startSmartMock = (preset: SmartMockPreset) => {
+    if (allQuestions.length === 0) return;
+    const generated = generateSmartMockPaper(
+      preset,
+      currentCourse,
+      allQuestions,
+      papersByYear[selectedYear] ?? papersByYear[firstReady],
+      getRecord
+    );
+    const labelMap: Record<SmartMockPreset, string> = {
+      'weak-150': '智能薄弱押题全真卷',
+      'sprint-30': '30 分钟小题极速专练',
+      'big-60': '60 分钟大题攻坚专练',
+    };
+    const fresh: ActiveMockSession = {
+      year: 0,
+      modeLabel: labelMap[preset],
+      customPaper: generated,
+      startedAt: Date.now(),
+      elapsedSeconds: 0,
+      phase: 'answering',
+      judgeChoices: {},
+      choiceAnswers: {},
+      textAnswers: {},
+      flagged: {},
+      selfScores: {},
+      rubricChecks: {},
+    };
+    setFinishedAttempt(null);
+    setPaused(false);
+    setOpenSketchIds({});
     setActiveMock(fresh);
   };
 
@@ -204,6 +250,7 @@ export const MockPage: React.FC = () => {
     const attempt: MockAttempt = {
       id: `mock-${Date.now()}`,
       year: paper.year,
+      label: session.modeLabel || `${paper.year} 真题`,
       startedAt: session.startedAt,
       submittedAt: Date.now(),
       elapsedSeconds: session.elapsedSeconds,
@@ -259,7 +306,8 @@ export const MockPage: React.FC = () => {
         <div className="scorecard-hero">
           <Mascot pose={pct >= 60 ? 'cheer' : 'study'} size={146} float />
           <div className="scorecard-badge">
-            <Award size={16} /> EVALUATION REPORT // {finishedAttempt.year} · {currentCourse.shortLabel}
+            <Award size={16} /> EVALUATION REPORT //{' '}
+            {finishedAttempt.label || `${finishedAttempt.year} 年`} · {currentCourse.shortLabel}
           </div>
 
           <div className="scorecard-rank-row">
@@ -422,6 +470,40 @@ export const MockPage: React.FC = () => {
           <button type="button" className="btn btn-tactical btn-lg" onClick={startNewMock}>
             <Play size={17} /> 启动 {paper.durationMinutes} 分钟全真计时模考
           </button>
+
+          <div className="smart-mock-box">
+            <div className="smart-mock-head">
+              <span className="hud-code">
+                <Sparkles size={13} /> SMART MOCK // 智能定制组卷（按个人错题与薄弱度抽题）
+              </span>
+            </div>
+            <div className="smart-mock-grid">
+              <button
+                type="button"
+                className="smart-mock-btn"
+                onClick={() => startSmartMock('weak-150')}
+              >
+                <strong>150 分薄弱定制押题卷</strong>
+                <span>对齐原卷题型权重，优先抽选错题/半会/未刷</span>
+              </button>
+              <button
+                type="button"
+                className="smart-mock-btn"
+                onClick={() => startSmartMock('sprint-30')}
+              >
+                <strong>30 分钟小题极速专练</strong>
+                <span>精选 15 道客观与概念高频陷阱题</span>
+              </button>
+              <button
+                type="button"
+                className="smart-mock-btn"
+                onClick={() => startSmartMock('big-60')}
+              >
+                <strong>60 分钟核心大题攻坚</strong>
+                <span>跨章节抽选 3 道高分计算/推导母题</span>
+              </button>
+            </div>
+          </div>
         </div>
 
         {state.mockHistory.length > 0 && (
@@ -442,7 +524,7 @@ export const MockPage: React.FC = () => {
                   {state.mockHistory.map((m) => (
                     <tr key={m.id}>
                       <td className="font-mono">{new Date(m.submittedAt).toLocaleString('zh-CN')}</td>
-                      <td>{m.year} 真题</td>
+                      <td>{m.label || `${m.year} 真题`}</td>
                       <td className="font-mono">
                         <strong className="text-sky">{m.totalScore}</strong> / {m.maxScore} 分
                       </td>
@@ -739,23 +821,45 @@ export const MockPage: React.FC = () => {
                     ))}
                   </div>
                 ) : (
-                  <textarea
-                    className="draft-textarea"
-                    style={{ marginTop: '0.85rem', maxWidth: 'var(--reading-max)' }}
-                    rows={['calc', 'proof', 'short'].includes(q.type) ? 3 : 2}
-                    placeholder={
-                      ['calc', 'proof'].includes(q.type)
-                        ? '在演算纸写出完整推导后，在此录入最终得数（或填“已纸面作答”）以便交卷核分…'
-                        : '输入本题答案或简答要点…'
-                    }
-                    value={tVal}
-                    onChange={(e) =>
-                      setActiveMock({
-                        ...session,
-                        textAnswers: { ...session.textAnswers, [q.id]: e.target.value },
-                      })
-                    }
-                  />
+                  <div className="mock-subjective-wrap">
+                    <textarea
+                      className="draft-textarea"
+                      style={{ marginTop: '0.85rem', maxWidth: 'var(--reading-max)' }}
+                      rows={['calc', 'proof', 'short'].includes(q.type) ? 3 : 2}
+                      placeholder={
+                        ['calc', 'proof'].includes(q.type)
+                          ? '在演算纸写出完整推导后，在此录入最终得数（或填“已纸面作答”）以便交卷核分…'
+                          : '输入本题答案或简答要点…'
+                      }
+                      value={tVal}
+                      onChange={(e) =>
+                        setActiveMock({
+                          ...session,
+                          textAnswers: { ...session.textAnswers, [q.id]: e.target.value },
+                        })
+                      }
+                    />
+                    <div className="sketch-trigger-row" style={{ marginTop: '0.5rem' }}>
+                      <button
+                        type="button"
+                        className={`btn btn-secondary btn-xs ${openSketchIds[q.id] ? 'active' : ''}`}
+                        onClick={() =>
+                          setOpenSketchIds((prev) => ({ ...prev, [q.id]: !prev[q.id] }))
+                        }
+                      >
+                        <PenTool size={12} /> {openSketchIds[q.id] ? '收起草稿画板' : '手写草稿画板'}
+                      </button>
+                    </div>
+                    {openSketchIds[q.id] && (
+                      <SketchPad
+                        questionId={q.id}
+                        questionLabel={`T${q.no} ${q.title}`}
+                        figures={q.figures}
+                        resolveAsset={resolveCourseAsset}
+                        compact
+                      />
+                    )}
+                  </div>
                 )}
               </article>
             );
