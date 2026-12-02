@@ -1,6 +1,15 @@
 {
   "availableYears": [
     {
+      "year": 2025,
+      "title": "2025 年扬州大学 849 水力学（水）考研真题",
+      "questionCount": 25,
+      "totalScore": 150,
+      "figureCount": 6,
+      "status": "ready",
+      "dataFile": "2025.json"
+    },
+    {
       "year": 2024,
       "title": "2024 年扬州大学 849 水力学（水）考研真题",
       "questionCount": 11,

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jingyan-multi-v44';
+const CACHE_NAME = 'jingyan-multi-v45';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -37,6 +37,7 @@ const PRECACHE_URLS = [
   './data/hhu-814/chapters.json',
   './data/hhu-814/formulas.json',
   './data/yzu-849/index.json',
+  './data/yzu-849/2025.json',
   './data/yzu-849/2024.json',
   './data/yzu-849/2023.json',
   './data/yzu-849/2022.json',
