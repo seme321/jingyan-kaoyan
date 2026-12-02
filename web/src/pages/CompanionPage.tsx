@@ -1,3 +1,5 @@
+import '../styles/companion.css';
+import '../styles/gacha.css';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {

@@ -149,29 +149,119 @@ export function summarizeStudyState(state: MultiCourseStudyState | null | undefi
 function mergeRecord(a: QuestionRecord, b: QuestionRecord): QuestionRecord {
   const aUpdated = Number(a.updatedAt ?? 0);
   const bUpdated = Number(b.updatedAt ?? 0);
+
+  // 1. Attempt / Mastery / WrongBook / SRS group
+  const aAttemptAt = Number(
+    a.attemptUpdatedAt ?? (a.attempts > 0 || a.status !== 'unseen' || a.inWrongBook ? aUpdated : 0)
+  );
+  const bAttemptAt = Number(
+    b.attemptUpdatedAt ?? (b.attempts > 0 || b.status !== 'unseen' || b.inWrongBook ? bUpdated : 0)
+  );
+  let attemptPrimary: QuestionRecord;
+  if (aAttemptAt !== bAttemptAt) {
+    attemptPrimary = aAttemptAt > bAttemptAt ? a : b;
+  } else if (Number(a.attempts ?? 0) !== Number(b.attempts ?? 0)) {
+    attemptPrimary = Number(a.attempts ?? 0) >= Number(b.attempts ?? 0) ? a : b;
+  } else if (Number(a.reviewStage ?? -1) !== Number(b.reviewStage ?? -1)) {
+    attemptPrimary = Number(a.reviewStage ?? -1) >= Number(b.reviewStage ?? -1) ? a : b;
+  } else {
+    attemptPrimary = aUpdated >= bUpdated ? a : b;
+  }
+  const attemptSecondary = attemptPrimary === a ? b : a;
+  const mergedInWrongBook =
+    aAttemptAt === bAttemptAt
+      ? Boolean(a.inWrongBook || b.inWrongBook)
+      : Boolean(attemptPrimary.inWrongBook);
+
+  // 2. Note group
+  const aNoteAt = Number(a.noteUpdatedAt ?? (a.note?.trim() ? aUpdated : 0));
+  const bNoteAt = Number(b.noteUpdatedAt ?? (b.note?.trim() ? bUpdated : 0));
+  const aNote = a.note ?? '';
+  const bNote = b.note ?? '';
+  let mergedNote: string | undefined;
+  if (aNoteAt !== bNoteAt) {
+    const notePrimary = aNoteAt > bNoteAt ? a : b;
+    const noteSecondary = notePrimary === a ? b : a;
+    if (
+      !(notePrimary.note ?? '').trim() &&
+      (noteSecondary.note ?? '').trim() &&
+      notePrimary.noteUpdatedAt === undefined
+    ) {
+      mergedNote = noteSecondary.note;
+    } else {
+      mergedNote = notePrimary.note;
+    }
+  } else if (aNote.trim() && bNote.trim() && aNote.trim() !== bNote.trim()) {
+    mergedNote = `${aNote.trim()}\n---\n${bNote.trim()}`;
+  } else {
+    mergedNote = aNote.trim() ? aNote : bNote.trim() ? bNote : attemptPrimary.note;
+  }
+
+  // 3. Color tag group
+  const aTagAt = Number(a.tagUpdatedAt ?? (a.colorTag ? aUpdated : 0));
+  const bTagAt = Number(b.tagUpdatedAt ?? (b.colorTag ? bUpdated : 0));
+  const mergedColorTag =
+    aTagAt !== bTagAt
+      ? aTagAt > bTagAt
+        ? a.colorTag
+        : b.colorTag
+      : (a.colorTag ?? b.colorTag);
+
   const primary = aUpdated >= bUpdated ? a : b;
   const secondary = primary === a ? b : a;
-  const mergedColorTag =
-    aUpdated === bUpdated ? (a.colorTag ?? b.colorTag) : primary.colorTag;
+
   const merged: QuestionRecord = {
-    ...secondary,
-    ...primary,
+    ...attemptSecondary,
+    ...attemptPrimary,
     attempts: Math.max(Number(a.attempts ?? 0), Number(b.attempts ?? 0)),
     wrongCount: Math.max(Number(a.wrongCount ?? 0), Number(b.wrongCount ?? 0)),
     favorite: Boolean(a.favorite || b.favorite),
-    inWrongBook:
-      aUpdated === bUpdated
-        ? Boolean(a.inWrongBook || b.inWrongBook)
-        : Boolean(primary.inWrongBook),
-    note: primary.note && primary.note.trim() ? primary.note : secondary.note,
+    inWrongBook: mergedInWrongBook,
     userDraft: primary.userDraft && primary.userDraft.trim() ? primary.userDraft : secondary.userDraft,
     updatedAt: Math.max(aUpdated, bUpdated),
   };
+
+  if (mergedNote !== undefined) {
+    merged.note = mergedNote;
+  } else {
+    delete merged.note;
+  }
+
   if (mergedColorTag) {
     merged.colorTag = mergedColorTag;
   } else {
     delete merged.colorTag;
   }
+
+  // SRS protection
+  if (mergedInWrongBook) {
+    if (aAttemptAt === bAttemptAt && Number(a.wrongCount ?? 0) === Number(b.wrongCount ?? 0)) {
+      if (a.reviewStage !== undefined || b.reviewStage !== undefined) {
+        merged.reviewStage = Math.max(Number(a.reviewStage ?? 0), Number(b.reviewStage ?? 0));
+      }
+      if (a.nextReviewAt !== undefined || b.nextReviewAt !== undefined) {
+        merged.nextReviewAt = Math.max(Number(a.nextReviewAt ?? 0), Number(b.nextReviewAt ?? 0));
+      }
+    } else {
+      const stage = attemptPrimary.reviewStage ?? attemptSecondary.reviewStage;
+      const reviewAt = attemptPrimary.nextReviewAt ?? attemptSecondary.nextReviewAt;
+      if (stage !== undefined) merged.reviewStage = stage;
+      if (reviewAt !== undefined) merged.nextReviewAt = reviewAt;
+    }
+  } else {
+    delete merged.nextReviewAt;
+    if (a.reviewStage !== undefined || b.reviewStage !== undefined) {
+      merged.reviewStage = Math.max(Number(a.reviewStage ?? 0), Number(b.reviewStage ?? 0));
+    }
+  }
+
+  const maxAttemptAt = Math.max(aAttemptAt, bAttemptAt);
+  const maxNoteAt = Math.max(aNoteAt, bNoteAt);
+  const maxTagAt = Math.max(aTagAt, bTagAt);
+  if (maxAttemptAt > 0) merged.attemptUpdatedAt = maxAttemptAt;
+  if (maxNoteAt > 0) merged.noteUpdatedAt = maxNoteAt;
+  if (maxTagAt > 0) merged.tagUpdatedAt = maxTagAt;
+
   return merged;
 }
 

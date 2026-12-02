@@ -8,15 +8,14 @@ import {
   CheckCircle2,
   Clock,
   Eye,
-  NotebookPen,
   Play,
   Printer,
-  Trash2,
 } from 'lucide-react';
 import { useData } from '../context/DataContext';
 import { useStudy } from '../context/StudyContext';
 import { Mascot } from '../components/Mascot';
 import { MathText } from '../components/MathText';
+import { MathNoteEditor } from '../components/MathNoteEditor';
 import { FigureGallery } from '../components/FigureGallery';
 import { QuestionColorPicker } from '../components/QuestionColorPicker';
 import { formatReviewCountdown, isQuestionDueForReview } from '../utils/studyIntelligence';
@@ -305,26 +304,14 @@ export const WrongBookPage: React.FC = () => {
                 )}
 
                 {(rec.note || tab === 'notes') && (
-                  <div className="personal-note-box" style={{ marginTop: '0.85rem' }}>
-                    <div className="note-box-head">
-                      <span className="note-box-label">
-                        <NotebookPen size={13} /> 我的复习笔记
-                      </span>
-                      {rec.note && (
-                        <button
-                          type="button"
-                          className="btn-inline-danger"
-                          onClick={() => saveQuestionNote(q.id, '')}
-                        >
-                          <Trash2 size={12} /> 删除笔记
-                        </button>
-                      )}
-                    </div>
-                    <textarea
+                  <div style={{ marginTop: '0.85rem' }}>
+                    <MathNoteEditor
+                      label="我的复习笔记（支持 $LaTeX$ 公式）"
                       rows={2}
                       value={rec.note ?? ''}
-                      onChange={(e) => saveQuestionNote(q.id, e.target.value)}
-                      placeholder="补充本题易错心得…"
+                      onChange={(next) => saveQuestionNote(q.id, next)}
+                      onClear={() => saveQuestionNote(q.id, '')}
+                      placeholder="补充本题易错心得或关键公式…"
                     />
                   </div>
                 )}

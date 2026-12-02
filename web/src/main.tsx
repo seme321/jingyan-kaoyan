@@ -10,10 +10,10 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/shell.css';
 import './styles/pages.css';
-import './styles/companion.css';
-import './styles/gacha.css';
+import './styles/companion-shared.css';
 import './styles/upgrades.css';
 import App from './App';
+import { registerAppServiceWorker } from './utils/swUpdate';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
@@ -21,10 +21,4 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   </React.StrictMode>
 );
 
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Ignore SW errors in restricted environments
-    });
-  });
-}
+registerAppServiceWorker();

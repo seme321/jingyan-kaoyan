@@ -52,6 +52,9 @@ export const Mascot: React.FC<MascotProps> = ({
         <img
           src={imgSrc}
           alt={altText}
+          width={size}
+          height={size}
+          decoding="async"
           draggable={false}
           onError={() => setFailed(true)}
         />

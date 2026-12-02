@@ -46,7 +46,7 @@ export const FigureGallery: React.FC<FigureGalleryProps> = ({ figures, variant =
               title="点击放大查看高清工程示意图"
             >
               <div className="fig-img-wrap">
-                <img src={resolvedUrl} alt={fig.caption || '题目附图'} loading="lazy" />
+                <img src={resolvedUrl} alt={fig.caption || '题目附图'} loading="lazy" decoding="async" />
                 <button type="button" className="fig-zoom-btn" aria-label="放大查看">
                   <Maximize2 size={12} /> ZOOM
                 </button>
@@ -89,7 +89,7 @@ export const FigureGallery: React.FC<FigureGalleryProps> = ({ figures, variant =
               </div>
             </div>
             <div className={`lightbox-stage ${lightboxBlueprint ? 'blueprint' : ''}`}>
-              <img src={resolveCourseAsset(zoomFig.src)} alt={zoomFig.caption || '高清大图'} />
+              <img src={resolveCourseAsset(zoomFig.src)} alt={zoomFig.caption || '高清大图'} decoding="async" />
             </div>
             {zoomFig.caption && <div className="lightbox-caption">{zoomFig.caption}</div>}
           </div>

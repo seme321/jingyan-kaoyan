@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -29,7 +29,10 @@ import { MathText } from '../components/MathText';
 import { FigureGallery } from '../components/FigureGallery';
 import { QuestionColorPicker } from '../components/QuestionColorPicker';
 import { ErrataReportModal } from '../components/ErrataReportModal';
-import { SketchPad } from '../components/SketchPad';
+import { MathNoteEditor } from '../components/MathNoteEditor';
+const SketchPad = lazy(() =>
+  import('../components/SketchPad').then((m) => ({ default: m.SketchPad }))
+);
 import { findRelatedQuestions, isQuestionDueForReview } from '../utils/studyIntelligence';
 import {
   QUESTION_TYPE_LABELS,
@@ -934,12 +937,15 @@ export const PracticePage: React.FC = () => {
               </div>
 
               {sketchOpen && (
-                <SketchPad
-                  questionId={currentQuestion.id}
-                  questionLabel={`${currentQuestion.year}·T${currentQuestion.no} ${currentQuestion.title}`}
-                  figures={currentQuestion.figures}
-                  resolveAsset={resolveCourseAsset}
-                />
+                <Suspense fallback={<div className="sketchpad-loading">正在初始化矢量草稿画板…</div>}>
+                  <SketchPad
+                    courseId={currentCourse.id}
+                    questionId={currentQuestion.id}
+                    questionLabel={`${currentQuestion.year}·T${currentQuestion.no} ${currentQuestion.title}`}
+                    figures={currentQuestion.figures}
+                    resolveAsset={resolveCourseAsset}
+                  />
+                </Suspense>
               )}
 
               <div className="studio-action-bar">
@@ -971,17 +977,14 @@ export const PracticePage: React.FC = () => {
               </div>
 
               {noteOpen && (
-                <div className="personal-note-box">
-                  <label className="note-box-label">
-                    <NotebookPen size={14} /> 我的本题心得 / 易错笔记（自动保存在本地）
-                  </label>
-                  <textarea
-                    rows={2}
-                    placeholder="记录自己卡壳的步骤、易混公式或二刷提醒…"
-                    value={rec.note ?? ''}
-                    onChange={(e) => saveQuestionNote(currentQuestion.id, e.target.value)}
-                  />
-                </div>
+                <MathNoteEditor
+                  label="我的本题心得 / 易错笔记（自动保存 · 支持 $LaTeX$ 公式）"
+                  rows={2}
+                  placeholder="记录自己卡壳的步骤、易混公式（如 $z + \\frac{p}{\\gamma} + \\frac{\\alpha v^2}{2g} = C$）或二刷提醒…"
+                  value={rec.note ?? ''}
+                  onChange={(next) => saveQuestionNote(currentQuestion.id, next)}
+                  onClear={() => saveQuestionNote(currentQuestion.id, '')}
+                />
               )}
 
               {revealed && (

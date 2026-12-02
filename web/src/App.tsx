@@ -9,6 +9,7 @@ import { Header } from './components/Header';
 import { SettingsModal } from './components/SettingsModal';
 import { AccountModal } from './components/AccountModal';
 import { RewardToastHost } from './components/RewardToastHost';
+import { SwUpdateBanner } from './components/SwUpdateBanner';
 import { Mascot } from './components/Mascot';
 import { TacticalBackground } from './components/TacticalBackground';
 import { RouteTransitionHUD } from './components/RouteTransitionHUD';
@@ -151,6 +152,7 @@ const AppShell: React.FC = () => {
         </div>
       </footer>
       <RewardToastHost />
+      <SwUpdateBanner />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <AccountModal />
       {searchOpen && (

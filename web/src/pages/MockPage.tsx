@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
@@ -20,7 +20,9 @@ import { useStudy } from '../context/StudyContext';
 import { Mascot } from '../components/Mascot';
 import { MathText } from '../components/MathText';
 import { FigureGallery } from '../components/FigureGallery';
-import { SketchPad } from '../components/SketchPad';
+const SketchPad = lazy(() =>
+  import('../components/SketchPad').then((m) => ({ default: m.SketchPad }))
+);
 import { scrollToElement } from '../utils/scroll';
 import { generateSmartMockPaper, type SmartMockPreset } from '../utils/studyIntelligence';
 import type { ActiveMockSession, MockAttempt, Question, SectionScoreSummary } from '../types';
@@ -851,13 +853,16 @@ export const MockPage: React.FC = () => {
                       </button>
                     </div>
                     {openSketchIds[q.id] && (
-                      <SketchPad
-                        questionId={q.id}
-                        questionLabel={`T${q.no} ${q.title}`}
-                        figures={q.figures}
-                        resolveAsset={resolveCourseAsset}
-                        compact
-                      />
+                      <Suspense fallback={<div className="sketchpad-loading">正在初始化矢量草稿画板…</div>}>
+                        <SketchPad
+                          courseId={currentCourse.id}
+                          questionId={q.id}
+                          questionLabel={`T${q.no} ${q.title}`}
+                          figures={q.figures}
+                          resolveAsset={resolveCourseAsset}
+                          compact
+                        />
+                      </Suspense>
                     )}
                   </div>
                 )}

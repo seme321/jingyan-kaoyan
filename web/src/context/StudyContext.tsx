@@ -297,6 +297,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           lastJudgeChoice: extra?.judgeChoice !== undefined ? extra.judgeChoice : cur.lastJudgeChoice,
           lastChoice: extra?.choice !== undefined ? extra.choice : cur.lastChoice,
           userDraft: extra?.draft !== undefined ? extra.draft : cur.userDraft,
+          attemptUpdatedAt: now,
           updatedAt: now,
         };
         const logEntry = {
@@ -342,7 +343,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const now = Date.now();
       updateSlice((slice) => {
         const cur = slice.records[qid] ?? { ...EMPTY_RECORD };
-        const nextRec: QuestionRecord = { ...cur, updatedAt: now };
+        const nextRec: QuestionRecord = { ...cur, tagUpdatedAt: now, updatedAt: now };
         if (colorTag) {
           nextRec.colorTag = colorTag;
         } else {
@@ -367,6 +368,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ...cur,
           inWrongBook: false,
           status: markMastered ? 'mastered' : cur.status,
+          attemptUpdatedAt: now,
           updatedAt: now,
         };
         delete nextRec.nextReviewAt;
@@ -398,6 +400,9 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               ...cur,
               inWrongBook: true,
               status: cur.status === 'unseen' || cur.status === 'mastered' ? 'wrong' : cur.status,
+              reviewStage: cur.reviewStage ?? 0,
+              nextReviewAt: cur.nextReviewAt ?? now + DAY_MS,
+              attemptUpdatedAt: now,
               updatedAt: now,
             },
           },
@@ -409,11 +414,15 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const saveQuestionNote = useCallback(
     (qid: string, note: string) => {
+      const now = Date.now();
       updateSlice((slice) => {
         const cur = slice.records[qid] ?? { ...EMPTY_RECORD };
         return {
           ...slice,
-          records: { ...slice.records, [qid]: { ...cur, note, updatedAt: Date.now() } },
+          records: {
+            ...slice.records,
+            [qid]: { ...cur, note, noteUpdatedAt: now, updatedAt: now },
+          },
         };
       });
       if (note.trim().length >= 8) {

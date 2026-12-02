@@ -166,6 +166,9 @@ export interface QuestionRecord {
   lastChoice?: string;
   userDraft?: string;
   note?: string;
+  attemptUpdatedAt?: number;
+  noteUpdatedAt?: number;
+  tagUpdatedAt?: number;
   updatedAt: number;
 }
 
