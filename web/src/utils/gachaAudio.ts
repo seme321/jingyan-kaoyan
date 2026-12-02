@@ -365,3 +365,295 @@ export function playUiTick(): void {
     // ignore
   }
 }
+
+/**
+ * Tactile metallic foil crinkle / zipper micro-tear sound modulated by tear progress (0..1).
+ */
+export function playFoilTearTick(progress: number): void {
+  if (isGachaMuted()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+    const p = Math.min(1, Math.max(0, progress));
+    const dur = 0.045;
+    const len = Math.max(128, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(1600 + p * 2600, now);
+    filter.Q.setValueAtTime(3.2, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.055 + p * 0.045, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    registerNodeCleanup(src, gain);
+    src.start(now);
+    src.stop(now + dur + 0.01);
+
+    // Subtle rising harmonic shimmer as tear approaches 100%
+    playTone(ctx, {
+      freq: 420 + p * 540,
+      endFreq: 520 + p * 680,
+      type: 'sine',
+      gainPeak: 0.018 + p * 0.016,
+      attackSec: 0.004,
+      durationSec: 0.06,
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Crisp foil seal snap + light-leak release when pack finishes tearing open.
+ */
+export function playFoilRipBurst(rarity: AudioRarity): void {
+  if (isGachaMuted()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+    const dur = 0.24;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.8);
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(1400, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.09, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(ctx.destination);
+    registerNodeCleanup(src, gain);
+    src.start(now);
+    src.stop(now + dur + 0.02);
+
+    const chord =
+      rarity === 'SSR'
+        ? [523.25, 783.99, 1046.5, 1318.5]
+        : rarity === 'SR'
+          ? [440, 659.25, 880]
+          : [392, 587.33];
+    chord.forEach((freq, idx) => {
+      playTone(ctx, {
+        freq,
+        type: idx === chord.length - 1 ? 'triangle' : 'sine',
+        gainPeak: 0.055,
+        attackSec: 0.01,
+        durationSec: 0.42,
+        delaySec: idx * 0.035,
+      });
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Clean physical cardstock 3D flip whoosh.
+ */
+export function playCardFlip(): void {
+  if (isGachaMuted()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    playTone(ctx, {
+      freq: 280,
+      endFreq: 680,
+      type: 'sine',
+      gainPeak: 0.042,
+      attackSec: 0.015,
+      durationSec: 0.14,
+    });
+    playTone(ctx, {
+      freq: 1120,
+      endFreq: 760,
+      type: 'triangle',
+      gainPeak: 0.028,
+      attackSec: 0.008,
+      durationSec: 0.09,
+      delaySec: 0.04,
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Tactile playing-card flick/swipe-off sound when dealing to the next card in the stack.
+ */
+export function playCardFling(): void {
+  if (isGachaMuted()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+    const dur = 0.13;
+    const len = Math.max(128, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI);
+      ch[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1100, now);
+    bp.frequency.exponentialRampToValueAtTime(2900, now + dur);
+    bp.Q.setValueAtTime(1.8, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.06, now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    registerNodeCleanup(src, gain);
+    src.start(now);
+    src.stop(now + dur + 0.01);
+
+    playTone(ctx, {
+      freq: 360,
+      endFreq: 780,
+      type: 'triangle',
+      gainPeak: 0.032,
+      attackSec: 0.008,
+      durationSec: 0.095,
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Slow-motion SSR golden reversal shimmer + rich major-9th crystalline bloom.
+ */
+export function playSsrSlowMoFlip(): void {
+  if (isGachaMuted()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    // Warm sub swell under the slow-motion spin
+    playTone(ctx, {
+      freq: 110,
+      endFreq: 164.81,
+      type: 'triangle',
+      gainPeak: 0.08,
+      attackSec: 0.14,
+      durationSec: 1.25,
+    });
+    // Rising liquid-gold shimmer pad
+    playTone(ctx, {
+      freq: 329.63,
+      endFreq: 659.25,
+      type: 'sine',
+      gainPeak: 0.048,
+      attackSec: 0.18,
+      durationSec: 0.9,
+    });
+    // Sparkling golden harp cascade right as card snaps face-forward
+    const cascade = [523.25, 659.25, 783.99, 987.77, 1174.66, 1567.98, 2093.0];
+    cascade.forEach((freq, idx) => {
+      playTone(ctx, {
+        freq,
+        type: idx >= 4 ? 'triangle' : 'sine',
+        gainPeak: idx >= 5 ? 0.062 : 0.068,
+        attackSec: 0.014,
+        durationSec: 0.95 - idx * 0.06,
+        delaySec: 0.18 + idx * 0.055,
+      });
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Celebratory sunbeam fanfare when Collector Level increases.
+ */
+export function playLevelUpFanfare(): void {
+  if (isGachaMuted()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((freq, idx) => {
+      playTone(ctx, {
+        freq,
+        type: idx >= 3 ? 'triangle' : 'sine',
+        gainPeak: 0.068,
+        attackSec: 0.012,
+        durationSec: 0.55,
+        delaySec: idx * 0.065,
+      });
+    });
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Sparkling treasure burst sound when opening a Supply Chest.
+ */
+export function playChestOpen(): void {
+  if (isGachaMuted()) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+
+  try {
+    playTone(ctx, {
+      freq: 180,
+      endFreq: 420,
+      type: 'triangle',
+      gainPeak: 0.07,
+      attackSec: 0.01,
+      durationSec: 0.18,
+    });
+    const sparkles = [880, 1174.66, 1396.91, 1760];
+    sparkles.forEach((freq, idx) => {
+      playTone(ctx, {
+        freq,
+        type: 'sine',
+        gainPeak: 0.055,
+        attackSec: 0.008,
+        durationSec: 0.38,
+        delaySec: 0.09 + idx * 0.045,
+      });
+    });
+  } catch {
+    // ignore
+  }
+}

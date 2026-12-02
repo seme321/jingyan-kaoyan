@@ -26,6 +26,11 @@ import {
   VARIANT_LABELS,
   WEEKLY_MISSIONS,
   getBondLevelInfo,
+  getCollectorLevelInfo,
+  getFallbackCardSerial,
+  mintCardSerial,
+  type BoosterPackSkin,
+  type CollectorLevelInfo,
   type PackId,
 } from '../data/companionConfig';
 
@@ -79,18 +84,52 @@ export interface PullResultItem {
   sprite: string;
   avatar: string;
   isNew: boolean;
+  serial: string;
+  bondLevel: number;
   refundFish: number;
   refundBond: number;
   refundVouchers: number;
 }
 
+export interface OpenPackOptions {
+  overrideCostFish?: number;
+  overrideCardCount?: number;
+  customPackName?: string;
+  skin?: BoosterPackSkin;
+  shelfKey?: string;
+  featuredCharIds?: string[];
+}
+
 export interface PackOpenResult {
   packId: PackId;
   packName: string;
+  skin: BoosterPackSkin;
   pulls: PullResultItem[];
   bonusVouchers: number;
   totalRefundFish: number;
   totalRefundVouchers: number;
+  collectorXpGain: number;
+  collectorLevelBefore: number;
+  collectorLevelAfter: number;
+  bonusChests: number;
+  ssrLuckBonusPct: number;
+}
+
+export interface CollectorLevelUpEvent {
+  fromLevel: number;
+  toLevel: number;
+  newTitle: string;
+  newSsrBonusPct: number;
+  newSrBonusPct: number;
+  chestsAwarded: number;
+}
+
+export interface SupplyChestReward {
+  fish: number;
+  vouchers: number;
+  collectorXp: number;
+  headline: string;
+  rarity: 'R' | 'SR' | 'SSR';
 }
 
 export interface ActiveMascotInfo {
@@ -129,11 +168,20 @@ interface CompanionContextValue {
   totalCodexCharacters: number;
   totalCodexCards: number;
   displayCheckInStreak: number;
+  collectorInfo: CollectorLevelInfo;
+  pendingChests: number;
+  favoriteCards: string[];
+  claimedShelfKeys: string[];
+  levelUpEvent: CollectorLevelUpEvent | null;
+  dismissLevelUp: () => void;
   toasts: RewardToast[];
   dismissToast: (id: string) => void;
   pushToast: (toast: Omit<RewardToast, 'id'>) => void;
   getBondKey: (cardId: string) => string;
   getCardCount: (cardId: string) => number;
+  getCardSerial: (cardId: string) => string;
+  toggleFavoriteCard: (cardId: string) => void;
+  openSupplyChest: () => { ok: boolean; message?: string; reward?: SupplyChestReward };
   dailyCheckIn: () => { ok: boolean; reward: number; streak: number };
   claimDailyMission: (id: string) => boolean;
   claimWeeklyMission: (id: string) => boolean;
@@ -141,7 +189,8 @@ interface CompanionContextValue {
   claimAllRewards: () => { claimed: number; fishGained: number };
   openPack: (
     packId: PackId,
-    targetVariant?: CardVariant
+    targetVariant?: CardVariant,
+    options?: OpenPackOptions
   ) => { ok: boolean; message?: string; result?: PackOpenResult };
   redeemSelector: (
     cardId: string,
@@ -262,6 +311,14 @@ function createInitialCompanionState(): CompanionState {
     daily: createEmptyDaily(today),
     weekly: createEmptyWeekly(weekKey),
     claimedAchievements: [],
+    collectorXp: 0,
+    pendingChests: 1,
+    favoriteCards: [],
+    claimedShelfKeys: [],
+    cardSerials: {
+      'sp:dafeyu': 'JY-814-00001',
+      'sp:gemini': 'JY-814-00002',
+    },
   };
 }
 
@@ -301,6 +358,28 @@ function normalizeCompanionPeriods(raw: CompanionState | undefined): CompanionSt
   const ownedFrames: StageFrameId[] = Array.isArray(base.ownedFrames) && base.ownedFrames.length > 0
     ? base.ownedFrames
     : ['default'];
+  const nonSpUnlocked = Object.entries(ownedCards).filter(
+    ([cid, cnt]) => !cid.startsWith('sp:') && cnt > 0
+  ).length;
+  const inferredCollectorXp =
+    typeof base.collectorXp === 'number' && Number.isFinite(base.collectorXp)
+      ? Math.max(0, Math.floor(base.collectorXp))
+      : Math.max(0, Number(base.totalPacksOpened ?? 0) * 24 + nonSpUnlocked * 14);
+  const pendingChests =
+    typeof base.pendingChests === 'number' && Number.isFinite(base.pendingChests)
+      ? Math.max(0, Math.floor(base.pendingChests))
+      : raw
+        ? 1
+        : 1;
+  const favoriteCards = Array.isArray(base.favoriteCards) ? base.favoriteCards : [];
+  const claimedShelfKeys = Array.isArray(base.claimedShelfKeys)
+    ? base.claimedShelfKeys.slice(-24)
+    : [];
+  const cardSerials: Record<string, string> = {
+    'sp:dafeyu': 'JY-814-00001',
+    'sp:gemini': 'JY-814-00002',
+    ...(base.cardSerials && typeof base.cardSerials === 'object' ? base.cardSerials : {}),
+  };
   return {
     ...createInitialCompanionState(),
     ...base,
@@ -310,6 +389,11 @@ function normalizeCompanionPeriods(raw: CompanionState | undefined): CompanionSt
     daily,
     weekly,
     claimedAchievements: Array.isArray(base.claimedAchievements) ? base.claimedAchievements : [],
+    collectorXp: inferredCollectorXp,
+    pendingChests,
+    favoriteCards,
+    claimedShelfKeys,
+    cardSerials,
   };
 }
 
@@ -336,6 +420,11 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const enabledPacks = useMemo(() => workshop?.enabledPacks ?? [], [workshop?.enabledPacks]);
   const [baseCatalog, setBaseCatalog] = useState<CodexCatalog | null>(null);
   const [toasts, setToasts] = useState<RewardToast[]>([]);
+  const [levelUpEvent, setLevelUpEvent] = useState<CollectorLevelUpEvent | null>(null);
+
+  const dismissLevelUp = useCallback(() => {
+    setLevelUpEvent(null);
+  }, []);
 
   // Load codex.json lazily
   useEffect(() => {
@@ -1185,7 +1274,8 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const openPack = useCallback(
     (
       packId: PackId,
-      targetVariant: CardVariant = 'standard'
+      targetVariant: CardVariant = 'standard',
+      options?: OpenPackOptions
     ): { ok: boolean; message?: string; result?: PackOpenResult } => {
       if (!catalog || catalog.characters.length === 0) {
         return { ok: false, message: '角色图鉴数据仍在加载中，请稍候再试。' };
@@ -1194,10 +1284,21 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!packDef) return { ok: false, message: '未知卡包类型' };
 
       const curSnapshot = normalizeCompanionPeriods(companionRef.current);
-      if (curSnapshot.fish < packDef.costFish) {
+      const shelfKey = options?.shelfKey;
+      const existingClaimedShelf = curSnapshot.claimedShelfKeys ?? [];
+      if (shelfKey && existingClaimedShelf.includes(shelfKey)) {
         return {
           ok: false,
-          message: `小鱼干不足（需要 ${packDef.costFish}，当前 ${curSnapshot.fish}）`,
+          message: '本期货架该限量卡包已领取，等待倒计时刷新后即可再次获取！',
+        };
+      }
+
+      const costFish = options?.overrideCostFish ?? packDef.costFish;
+      const cardCount = Math.max(1, options?.overrideCardCount ?? packDef.cardCount);
+      if (curSnapshot.fish < costFish) {
+        return {
+          ok: false,
+          message: `小鱼干不足（需要 ${costFish}，当前 ${curSnapshot.fish}）`,
         };
       }
 
@@ -1214,12 +1315,19 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         standard: gachaChars.map((char) => ({ char, variant: 'standard' })),
       };
 
+      const prevCollectorXp = curSnapshot.collectorXp ?? 0;
+      const collectorBefore = getCollectorLevelInfo(prevCollectorXp);
+      const ssrBonus = collectorBefore.ssrBonusPct;
+      const srBonus = collectorBefore.srBonusPct;
+
       const tempOwned = { ...curSnapshot.ownedCards };
+      const tempSerials = { ...(curSnapshot.cardSerials ?? {}) };
+      const newSerials: Record<string, string> = {};
       let pity = curSnapshot.pityCounter;
 
       // Determine rarities / variants for each slot
       const slotVariants: CardVariant[] = [];
-      for (let i = 0; i < packDef.cardCount; i++) {
+      for (let i = 0; i < cardCount; i++) {
         if (packId === 'variant' && targetVariant === 'chibi') {
           slotVariants.push('chibi');
           continue;
@@ -1234,29 +1342,37 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
         let weights: Array<{ item: CardVariant; weight: number }>;
         if (packId === 'starter') {
+          const ssrW = 8 + ssrBonus;
+          const srW = 32 + srBonus * 0.6;
           weights = [
-            { item: 'chibi', weight: 60 },
-            { item: 'medium', weight: 32 },
-            { item: 'standard', weight: 8 },
+            { item: 'chibi', weight: Math.max(20, 100 - ssrW - srW) },
+            { item: 'medium', weight: srW },
+            { item: 'standard', weight: ssrW },
           ];
         } else if (packId === 'deluxe') {
+          const ssrW = 20 + ssrBonus * 1.15;
+          const srW = 45 + srBonus * 0.4;
           weights = [
-            { item: 'chibi', weight: 35 },
-            { item: 'medium', weight: 45 },
-            { item: 'standard', weight: 20 },
+            { item: 'chibi', weight: Math.max(12, 100 - ssrW - srW) },
+            { item: 'medium', weight: srW },
+            { item: 'standard', weight: ssrW },
           ];
         } else if (targetVariant === 'medium') {
+          const ssrW = 10 + ssrBonus;
+          const srW = 65 + srBonus * 0.4;
           weights = [
-            { item: 'chibi', weight: 25 },
-            { item: 'medium', weight: 65 },
-            { item: 'standard', weight: 10 },
+            { item: 'chibi', weight: Math.max(10, 100 - ssrW - srW) },
+            { item: 'medium', weight: srW },
+            { item: 'standard', weight: ssrW },
           ];
         } else {
           // standard UP
+          const ssrW = 38 + ssrBonus * 1.1;
+          const srW = 28 + srBonus * 0.3;
           weights = [
-            { item: 'chibi', weight: 34 },
-            { item: 'medium', weight: 28 },
-            { item: 'standard', weight: 38 },
+            { item: 'chibi', weight: Math.max(10, 100 - ssrW - srW) },
+            { item: 'medium', weight: srW },
+            { item: 'standard', weight: ssrW },
           ];
         }
 
@@ -1266,32 +1382,46 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         else pity += 1;
       }
 
-      // Apply pack guarantees cleanly
-      if (packId === 'starter' && !slotVariants.some((v) => v === 'medium' || v === 'standard')) {
-        slotVariants[slotVariants.length - 1] = 'medium';
-      } else if (packId === 'deluxe' && !slotVariants.includes('standard')) {
-        slotVariants[slotVariants.length - 1] = 'standard';
-        pity = 0;
-      } else if (packId === 'variant' && targetVariant === 'medium' && !slotVariants.some((v) => v === 'medium' || v === 'standard')) {
-        slotVariants[slotVariants.length - 1] = 'medium';
-      } else if (packId === 'variant' && targetVariant === 'standard' && !slotVariants.some((v) => v === 'medium' || v === 'standard')) {
-        slotVariants[slotVariants.length - 1] = 'medium';
+      // Apply pack guarantees cleanly (for multi-card packs)
+      if (cardCount >= 3) {
+        if (packId === 'starter' && !slotVariants.some((v) => v === 'medium' || v === 'standard')) {
+          slotVariants[slotVariants.length - 1] = 'medium';
+        } else if (packId === 'deluxe' && !slotVariants.includes('standard')) {
+          slotVariants[slotVariants.length - 1] = 'standard';
+          pity = 0;
+        } else if (
+          packId === 'variant' &&
+          targetVariant === 'medium' &&
+          !slotVariants.some((v) => v === 'medium' || v === 'standard')
+        ) {
+          slotVariants[slotVariants.length - 1] = 'medium';
+        } else if (
+          packId === 'variant' &&
+          targetVariant === 'standard' &&
+          !slotVariants.some((v) => v === 'medium' || v === 'standard')
+        ) {
+          slotVariants[slotVariants.length - 1] = 'medium';
+        }
       }
 
+      const featuredSet = new Set(options?.featuredCharIds ?? []);
       const pulls: PullResultItem[] = [];
       let totalRefundFish = 0;
       let totalRefundVouchers = 0;
       const bondIncrements: Record<string, number> = {};
       const cardIncrements: Record<string, number> = {};
 
-      for (const v of slotVariants) {
+      for (let slotIdx = 0; slotIdx < slotVariants.length; slotIdx++) {
+        const v = slotVariants[slotIdx];
         const candidates = poolByVariant[v];
         const unownedWeight = packId === 'variant' && targetVariant === 'chibi' ? 6.0 : 3.5;
         const chosen = pickWeighted(
           candidates.map((entry) => {
             const cardId = entry.char.variants[entry.variant].cardId;
             const isOwned = (tempOwned[cardId] ?? 0) > 0;
-            return { item: entry, weight: isOwned ? 1.0 : unownedWeight };
+            const baseW = isOwned ? 1.0 : unownedWeight;
+            const featuredMul = featuredSet.has(entry.char.id) ? 2.4 : 1.0;
+            return { item: entry, weight: baseW * featuredMul };
           })
         );
 
@@ -1299,6 +1429,16 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const wasOwned = (tempOwned[asset.cardId] ?? 0) > 0;
         tempOwned[asset.cardId] = (tempOwned[asset.cardId] ?? 0) + 1;
         cardIncrements[asset.cardId] = (cardIncrements[asset.cardId] ?? 0) + 1;
+
+        let serial = tempSerials[asset.cardId];
+        if (!serial) {
+          serial = mintCardSerial(
+            asset.cardId,
+            curSnapshot.totalPacksOpened * 10 + slotIdx + 1
+          );
+          tempSerials[asset.cardId] = serial;
+          newSerials[asset.cardId] = serial;
+        }
 
         let refundFish = 0;
         let refundBond = 0;
@@ -1312,6 +1452,9 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           totalRefundVouchers += refundVouchers;
           bondIncrements[chosen.char.id] = (bondIncrements[chosen.char.id] ?? 0) + refundBond;
         }
+
+        const effectiveBondXp =
+          (curSnapshot.bonds[chosen.char.id] ?? 0) + (bondIncrements[chosen.char.id] ?? 0);
 
         pulls.push({
           cardId: asset.cardId,
@@ -1329,6 +1472,8 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           sprite: asset.sprite,
           avatar: asset.avatar,
           isNew: !wasOwned,
+          serial,
+          bondLevel: getBondLevelInfo(effectiveBondXp).level,
           refundFish,
           refundBond,
           refundVouchers,
@@ -1336,6 +1481,18 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
 
       const bonusVouchers = packId === 'variant' && targetVariant === 'chibi' ? 1 : 0;
+      const newCount = pulls.filter((p) => p.isNew).length;
+      const collectorXpGain = cardCount * 8 + newCount * 12;
+      const nextCollectorXp = prevCollectorXp + collectorXpGain;
+      const collectorAfter = getCollectorLevelInfo(nextCollectorXp);
+      const levelsGained = Math.max(0, collectorAfter.level - collectorBefore.level);
+      const nextPacksOpened = curSnapshot.totalPacksOpened + 1;
+      const milestoneChest = nextPacksOpened % 3 === 0 ? 1 : 0;
+      const bonusChests = levelsGained + milestoneChest;
+
+      const nextClaimedShelf = shelfKey
+        ? [...existingClaimedShelf.filter((k) => k !== shelfKey), shelfKey].slice(-24)
+        : existingClaimedShelf;
 
       // Update synchronous snapshot for rapid double-click guard
       const nextBondsSnap = { ...curSnapshot.bonds };
@@ -1344,17 +1501,22 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
       companionRef.current = {
         ...curSnapshot,
-        fish: curSnapshot.fish - packDef.costFish + totalRefundFish,
+        fish: curSnapshot.fish - costFish + totalRefundFish,
         vouchers: curSnapshot.vouchers + totalRefundVouchers + bonusVouchers,
-        totalPacksOpened: curSnapshot.totalPacksOpened + 1,
+        totalPacksOpened: nextPacksOpened,
         pityCounter: pity,
         ownedCards: tempOwned,
         bonds: nextBondsSnap,
+        collectorXp: nextCollectorXp,
+        pendingChests: (curSnapshot.pendingChests ?? 0) + bonusChests,
+        claimedShelfKeys: nextClaimedShelf,
+        cardSerials: tempSerials,
       };
 
       setCompanionState((prevRaw) => {
         const cur = normalizeCompanionPeriods(prevRaw);
-        if (cur.fish < packDef.costFish) return cur;
+        if (cur.fish < costFish) return cur;
+        if (shelfKey && (cur.claimedShelfKeys ?? []).includes(shelfKey)) return cur;
         const nextOwned = { ...cur.ownedCards };
         Object.entries(cardIncrements).forEach(([cid, inc]) => {
           nextOwned[cid] = (nextOwned[cid] ?? 0) + inc;
@@ -1363,35 +1525,168 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         Object.entries(bondIncrements).forEach(([bk, inc]) => {
           nextBonds[bk] = (nextBonds[bk] ?? 0) + inc;
         });
+        const mergedSerials = { ...(cur.cardSerials ?? {}), ...newSerials };
         return {
           ...cur,
-          fish: cur.fish - packDef.costFish + totalRefundFish,
+          fish: cur.fish - costFish + totalRefundFish,
           vouchers: cur.vouchers + totalRefundVouchers + bonusVouchers,
           totalPacksOpened: cur.totalPacksOpened + 1,
           pityCounter: pity,
           ownedCards: nextOwned,
           bonds: nextBonds,
+          collectorXp: (cur.collectorXp ?? 0) + collectorXpGain,
+          pendingChests: (cur.pendingChests ?? 0) + bonusChests,
+          claimedShelfKeys: shelfKey
+            ? [...(cur.claimedShelfKeys ?? []).filter((k) => k !== shelfKey), shelfKey].slice(-24)
+            : cur.claimedShelfKeys ?? [],
+          cardSerials: mergedSerials,
         };
       });
 
-      const packName =
+      if (levelsGained > 0) {
+        setLevelUpEvent({
+          fromLevel: collectorBefore.level,
+          toLevel: collectorAfter.level,
+          newTitle: collectorAfter.title,
+          newSsrBonusPct: collectorAfter.ssrBonusPct,
+          newSrBonusPct: collectorAfter.srBonusPct,
+          chestsAwarded: levelsGained,
+        });
+      }
+
+      const defaultPackName =
         packId === 'variant'
           ? `${packDef.name}（${VARIANT_LABELS[targetVariant].split(' ')[0]}）`
           : packDef.name;
+      const packName = options?.customPackName ?? defaultPackName;
+      const skin: BoosterPackSkin =
+        options?.skin ??
+        (packId === 'deluxe' ? 'deluxe' : packId === 'variant' ? 'variant' : 'starter');
 
       return {
         ok: true,
         result: {
           packId,
           packName,
+          skin,
           pulls,
           bonusVouchers,
           totalRefundFish,
           totalRefundVouchers,
+          collectorXpGain,
+          collectorLevelBefore: collectorBefore.level,
+          collectorLevelAfter: collectorAfter.level,
+          bonusChests,
+          ssrLuckBonusPct: collectorBefore.ssrBonusPct,
         },
       };
     },
     [catalog, setCompanionState]
+  );
+
+  const openSupplyChest = useCallback((): {
+    ok: boolean;
+    message?: string;
+    reward?: SupplyChestReward;
+  } => {
+    const cur = normalizeCompanionPeriods(companionRef.current);
+    const available = cur.pendingChests ?? 0;
+    if (available <= 0) {
+      return { ok: false, message: '暂无待开启的惊喜补给箱，开包满 3 次或收藏家升级均可获得！' };
+    }
+
+    const roll = Math.random();
+    const reward: SupplyChestReward =
+      roll < 0.18
+        ? {
+            fish: 120,
+            vouchers: 3,
+            collectorXp: 25,
+            headline: '金色星港空投箱！',
+            rarity: 'SSR',
+          }
+        : roll < 0.56
+          ? {
+              fish: 75,
+              vouchers: 2,
+              collectorXp: 18,
+              headline: '曜紫精密补给箱！',
+              rarity: 'SR',
+            }
+          : {
+              fish: 45,
+              vouchers: 1,
+              collectorXp: 14,
+              headline: '深海标准补给箱！',
+              rarity: 'R',
+            };
+
+    const prevXp = cur.collectorXp ?? 0;
+    const beforeLv = getCollectorLevelInfo(prevXp);
+    const nextXp = prevXp + reward.collectorXp;
+    const afterLv = getCollectorLevelInfo(nextXp);
+    const lvGain = Math.max(0, afterLv.level - beforeLv.level);
+
+    companionRef.current = {
+      ...cur,
+      fish: cur.fish + reward.fish,
+      vouchers: cur.vouchers + reward.vouchers,
+      collectorXp: nextXp,
+      pendingChests: Math.max(0, available - 1) + lvGain,
+    };
+
+    setCompanionState((prevRaw) => {
+      const prev = normalizeCompanionPeriods(prevRaw);
+      const prevChests = prev.pendingChests ?? 0;
+      if (prevChests <= 0) return prev;
+      return {
+        ...prev,
+        fish: prev.fish + reward.fish,
+        vouchers: prev.vouchers + reward.vouchers,
+        collectorXp: (prev.collectorXp ?? 0) + reward.collectorXp,
+        pendingChests: Math.max(0, prevChests - 1) + lvGain,
+      };
+    });
+
+    if (lvGain > 0) {
+      setLevelUpEvent({
+        fromLevel: beforeLv.level,
+        toLevel: afterLv.level,
+        newTitle: afterLv.title,
+        newSsrBonusPct: afterLv.ssrBonusPct,
+        newSrBonusPct: afterLv.srBonusPct,
+        chestsAwarded: lvGain,
+      });
+    }
+
+    pushToast({
+      title: `开启${reward.headline}`,
+      subtitle: `+${reward.vouchers} 寻访凭证 · +${reward.collectorXp} 收藏家经验`,
+      fishDelta: reward.fish,
+      tone: reward.rarity === 'SSR' ? 'gold' : 'ok',
+    });
+
+    return { ok: true, reward };
+  }, [pushToast, setCompanionState]);
+
+  const toggleFavoriteCard = useCallback(
+    (cardId: string) => {
+      setCompanionState((prevRaw) => {
+        const cur = normalizeCompanionPeriods(prevRaw);
+        const list = cur.favoriteCards ?? [];
+        const exists = list.includes(cardId);
+        return {
+          ...cur,
+          favoriteCards: exists ? list.filter((x) => x !== cardId) : [...list, cardId],
+        };
+      });
+    },
+    [setCompanionState]
+  );
+
+  const getCardSerial = useCallback(
+    (cardId: string) => companion.cardSerials?.[cardId] ?? getFallbackCardSerial(cardId),
+    [companion.cardSerials]
   );
 
   const redeemSelector = useCallback(
@@ -1414,11 +1709,21 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return { ok: false, message: '无效卡片编号' };
       }
 
+      const mintedSerial = cur.cardSerials?.[cardId] ?? mintCardSerial(cardId, cur.totalPacksOpened + 77);
+      const prevXp = cur.collectorXp ?? 0;
+      const beforeLv = getCollectorLevelInfo(prevXp);
+      const nextXp = prevXp + 18;
+      const afterLv = getCollectorLevelInfo(nextXp);
+      const lvGain = Math.max(0, afterLv.level - beforeLv.level);
+
       companionRef.current = {
         ...cur,
         fish: payWith === 'fish' ? cur.fish - SELECTOR_COST_FISH : cur.fish,
         vouchers: payWith === 'vouchers' ? cur.vouchers - SELECTOR_COST_VOUCHERS : cur.vouchers,
         ownedCards: { ...cur.ownedCards, [cardId]: 1 },
+        collectorXp: nextXp,
+        pendingChests: (cur.pendingChests ?? 0) + lvGain,
+        cardSerials: { ...(cur.cardSerials ?? {}), [cardId]: mintedSerial },
       };
 
       setCompanionState((prevRaw) => {
@@ -1431,8 +1736,22 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           fish: payWith === 'fish' ? prev.fish - SELECTOR_COST_FISH : prev.fish,
           vouchers: payWith === 'vouchers' ? prev.vouchers - SELECTOR_COST_VOUCHERS : prev.vouchers,
           ownedCards: { ...prev.ownedCards, [cardId]: 1 },
+          collectorXp: (prev.collectorXp ?? 0) + 18,
+          pendingChests: (prev.pendingChests ?? 0) + lvGain,
+          cardSerials: { ...(prev.cardSerials ?? {}), [cardId]: mintedSerial },
         };
       });
+
+      if (lvGain > 0) {
+        setLevelUpEvent({
+          fromLevel: beforeLv.level,
+          toLevel: afterLv.level,
+          newTitle: afterLv.title,
+          newSsrBonusPct: afterLv.ssrBonusPct,
+          newSrBonusPct: afterLv.srBonusPct,
+          chestsAwarded: lvGain,
+        });
+      }
 
       pushToast({
         title: `定向解锁成功：${char.name}（${char.variants[variant].label}）`,
@@ -1707,6 +2026,11 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return { ...DEFAULT_DF_INFO, bondXp, bondLevel };
   }, [catalog, companion.bonds, companion.equippedCardId]);
 
+  const collectorInfo = useMemo(
+    () => getCollectorLevelInfo(companion.collectorXp ?? 0),
+    [companion.collectorXp]
+  );
+
   return (
     <CompanionContext.Provider
       value={{
@@ -1723,11 +2047,20 @@ export const CompanionProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         totalCodexCharacters,
         totalCodexCards,
         displayCheckInStreak,
+        collectorInfo,
+        pendingChests: companion.pendingChests ?? 0,
+        favoriteCards: companion.favoriteCards ?? [],
+        claimedShelfKeys: companion.claimedShelfKeys ?? [],
+        levelUpEvent,
+        dismissLevelUp,
         toasts,
         dismissToast,
         pushToast,
         getBondKey: resolveBondKey,
         getCardCount,
+        getCardSerial,
+        toggleFavoriteCard,
+        openSupplyChest,
         dailyCheckIn,
         claimDailyMission,
         claimWeeklyMission,

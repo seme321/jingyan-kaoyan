@@ -1,4 +1,4 @@
-import type { CardRarity, CardVariant, StageFrameId } from '../types';
+import type { CardRarity, CardVariant, CodexCharacter, StageFrameId } from '../types';
 
 export const CHECKIN_REWARDS = [20, 20, 50, 20, 20, 30, 100] as const;
 
@@ -360,3 +360,391 @@ export const RARITY_ORDER: Record<CardRarity, number> = {
   SR: 2,
   R: 1,
 };
+
+/* ============================================================================
+   COLLECTOR LEVEL SYSTEM (Inspired by 100bcards.com progressive drop-rate growth)
+   ============================================================================ */
+export const COLLECTOR_LEVEL_THRESHOLDS = [
+  0, 30, 75, 135, 210, 300, 410, 540, 690, 860, 1060, 1290, 1550, 1850, 2200,
+] as const;
+
+export const COLLECTOR_TITLES = [
+  '见习收集者',
+  '档案整理员',
+  '深海寻访员',
+  '星港记录官',
+  '全息鉴赏家',
+  '流光收藏家',
+  '典藏策展人',
+  '蓝图守护者',
+  '星海领航员',
+  '传说卡册师',
+  '白金鉴卡师',
+  '秘银编纂者',
+  '棱镜大师',
+  '星环观测宗师',
+  '千亿星海典藏家',
+] as const;
+
+export interface CollectorLevelInfo {
+  level: number;
+  maxLevel: number;
+  title: string;
+  xp: number;
+  currentFloor: number;
+  nextFloor: number | null;
+  progressPct: number;
+  ssrBonusPct: number;
+  srBonusPct: number;
+}
+
+export function getCollectorLevelInfo(xp: number): CollectorLevelInfo {
+  const safeXp = Math.max(0, Math.floor(xp));
+  let level = 1;
+  for (let i = 0; i < COLLECTOR_LEVEL_THRESHOLDS.length; i++) {
+    if (safeXp >= COLLECTOR_LEVEL_THRESHOLDS[i]) {
+      level = i + 1;
+    }
+  }
+  const maxLevel = COLLECTOR_LEVEL_THRESHOLDS.length;
+  const currentFloor = COLLECTOR_LEVEL_THRESHOLDS[level - 1] ?? 0;
+  const nextFloor = level < maxLevel ? COLLECTOR_LEVEL_THRESHOLDS[level] : null;
+  const progressPct =
+    nextFloor === null
+      ? 100
+      : Math.min(100, Math.max(0, Math.round(((safeXp - currentFloor) / (nextFloor - currentFloor)) * 100)));
+  const ssrBonusPct = Number(((level - 1) * 0.6).toFixed(1));
+  const srBonusPct = Number(((level - 1) * 0.8).toFixed(1));
+  return {
+    level,
+    maxLevel,
+    title: COLLECTOR_TITLES[level - 1] ?? COLLECTOR_TITLES[COLLECTOR_TITLES.length - 1],
+    xp: safeXp,
+    currentFloor,
+    nextFloor,
+    progressPct,
+    ssrBonusPct,
+    srBonusPct,
+  };
+}
+
+/* ============================================================================
+   BOOSTER PACK SKINS & ROTATING SHELF (30-Min Cycle + Free Sample Pack)
+   ============================================================================ */
+export type BoosterPackSkin = 'starter' | 'deluxe' | 'variant' | 'free' | 'crimson' | 'aurora';
+
+export interface RotatingShelfOffer {
+  slotKey: string;
+  offerId: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  skin: BoosterPackSkin;
+  packId: PackId;
+  targetVariant?: CardVariant;
+  cardCount: number;
+  costFish: number;
+  originalCostFish?: number;
+  isFree?: boolean;
+  featuredCharIds?: string[];
+  accentColor: string;
+}
+
+export interface RotatingShelfState {
+  windowId: number;
+  nextResetAt: number;
+  offers: RotatingShelfOffer[];
+}
+
+const SHELF_WINDOW_MS = 30 * 60 * 1000; // 30 minutes per shelf refresh
+
+const ROTATING_THEMED_POOL: Array<Omit<RotatingShelfOffer, 'slotKey'>> = [
+  {
+    offerId: 'logic_duel',
+    title: '推导双核特选包',
+    subtitle: '高权重聚焦逻辑严谨系陪读搭档（含保底 SR+）',
+    badge: '限时 85 折',
+    skin: 'crimson',
+    packId: 'starter',
+    cardCount: 3,
+    costFish: 68,
+    originalCostFish: 80,
+    featuredCharIds: ['deepseek', 'claude', 'gemini', 'chatgpt'],
+    accentColor: '#f43f5e',
+  },
+  {
+    offerId: 'aurora_elite',
+    title: '星环典藏特惠包',
+    subtitle: '5 连必出标准 SSR · 限时折扣直省 30 小鱼干',
+    badge: '超值 85 折',
+    skin: 'deluxe',
+    packId: 'deluxe',
+    cardCount: 5,
+    costFish: 170,
+    originalCostFish: 200,
+    accentColor: '#f4c430',
+  },
+  {
+    offerId: 'aurora_prism',
+    title: '虹彩极光灵感包',
+    subtitle: '3 连高概率标准版 UP · 易出未收录搭档',
+    badge: '高爆 UP',
+    skin: 'aurora',
+    packId: 'variant',
+    targetVariant: 'standard',
+    cardCount: 3,
+    costFish: 128,
+    originalCostFish: 150,
+    featuredCharIds: ['kimi', 'qwen', 'doubao', 'minimax', 'grok'],
+    accentColor: '#22d3ee',
+  },
+  {
+    offerId: 'chibi_festival',
+    title: 'Q版萌系轻享包',
+    subtitle: '3 连必出 Q 版萌系搭档 · 附赠额外 1 枚寻访凭证',
+    badge: '萌系专场',
+    skin: 'variant',
+    packId: 'variant',
+    targetVariant: 'chibi',
+    cardCount: 3,
+    costFish: 110,
+    originalCostFish: 150,
+    accentColor: '#a78bfa',
+  },
+  {
+    offerId: 'night_owl',
+    title: '深夜刷题护航包',
+    subtitle: '3 连快速补给 · 聚焦长文本与夜间陪读人气角色',
+    badge: '夜航补给',
+    skin: 'starter',
+    packId: 'starter',
+    cardCount: 3,
+    costFish: 65,
+    originalCostFish: 80,
+    featuredCharIds: ['kimi', 'deepseek', 'claude', 'glm', 'wenxin'],
+    accentColor: '#38d2fc',
+  },
+];
+
+export function getRotatingShelfState(nowMs = Date.now()): RotatingShelfState {
+  const windowId = Math.floor(nowMs / SHELF_WINDOW_MS);
+  const nextResetAt = (windowId + 1) * SHELF_WINDOW_MS;
+
+  // Slot 0: Always offer 1 FREE tactile single-pull sample pack per refresh cycle!
+  const freeOffer: RotatingShelfOffer = {
+    slotKey: `shelf:${windowId}:free_sample`,
+    offerId: 'free_sample',
+    title: '星港免费体验包',
+    subtitle: '每期免费领 1 包单抽 · 亲手撕开金属箔封口体验',
+    badge: 'FREE · 限领 1 次',
+    skin: 'free',
+    packId: 'starter',
+    cardCount: 1,
+    costFish: 0,
+    originalCostFish: 30,
+    isFree: true,
+    accentColor: '#10b981',
+  };
+
+  // Pick 2 distinct themed packs deterministically for this time window
+  const idxA = windowId % ROTATING_THEMED_POOL.length;
+  const idxB = (windowId * 2 + 2) % ROTATING_THEMED_POOL.length;
+  const safeIdxB = idxB === idxA ? (idxA + 1) % ROTATING_THEMED_POOL.length : idxB;
+  const offerA = ROTATING_THEMED_POOL[idxA];
+  const offerB = ROTATING_THEMED_POOL[safeIdxB];
+
+  return {
+    windowId,
+    nextResetAt,
+    offers: [
+      freeOffer,
+      { ...offerA, slotKey: `shelf:${windowId}:${offerA.offerId}` },
+      { ...offerB, slotKey: `shelf:${windowId}:${offerB.offerId}` },
+    ],
+  };
+}
+
+/* ============================================================================
+   CHARACTER 6-AXIS STUDY RADAR STATS & TIERED TALENTS (100bcards-inspired)
+   ============================================================================ */
+export type StudyStatKey = 'derivation' | 'memory' | 'focus' | 'insight' | 'affinity' | 'luck';
+export type StatTier = 'R' | 'SR' | 'SSR' | 'UR';
+
+export interface StudyStatAxis {
+  key: StudyStatKey;
+  label: string;
+  desc: string;
+  base: number;
+  rarityBonus: number;
+  bondBonus: number;
+  value: number;
+  tier: StatTier;
+}
+
+export interface CharacterStudyStatsProfile {
+  axes: StudyStatAxis[];
+  totalScore: number;
+  hasUrBreakthrough: boolean;
+}
+
+export const STUDY_STAT_META: Array<{ key: StudyStatKey; label: string; desc: string }> = [
+  { key: 'derivation', label: '推导', desc: '伯努利与动量方程一步步推演的严谨度' },
+  { key: 'memory', label: '记忆', desc: '概念辨析、经验公式与常数的精准速记' },
+  { key: 'focus', label: '定力', desc: '180 分钟模考与深夜长战线的专注抗压' },
+  { key: 'insight', label: '灵感', desc: '压轴大题切入点与多解构思的敏锐直觉' },
+  { key: 'affinity', label: '亲和', desc: '卡壳时的情绪托举与并肩备考陪伴感' },
+  { key: 'luck', label: '运势', desc: '考场避坑直觉与抽卡欧气幸运值' },
+];
+
+// Base 6-axis stat templates [derivation, memory, focus, insight, affinity, luck]
+const SIGNATURE_BASE_STATS: Record<string, [number, number, number, number, number, number]> = {
+  dafeyu: [76, 79, 82, 77, 89, 86],
+  'sp:dafeyu': [76, 79, 82, 77, 89, 86],
+  'sp:gemini': [87, 86, 84, 88, 80, 82],
+  chatgpt: [80, 82, 78, 86, 85, 79],
+  claude: [84, 83, 86, 85, 84, 76],
+  deepseek: [90, 82, 85, 86, 74, 78],
+  gemini: [85, 86, 81, 88, 79, 81],
+  kimi: [78, 90, 88, 79, 81, 77],
+  qwen: [82, 85, 83, 81, 82, 79],
+  grok: [79, 75, 76, 87, 73, 90],
+  glm: [84, 83, 85, 80, 77, 76],
+  minimax: [76, 80, 77, 85, 86, 82],
+  doubao: [75, 81, 79, 80, 89, 84],
+  wenxin: [79, 86, 82, 78, 81, 78],
+  hunyuan: [80, 81, 83, 82, 79, 81],
+  spark: [81, 82, 84, 79, 80, 78],
+  baichuan: [78, 84, 81, 80, 83, 79],
+};
+
+function hashSeed(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function getBaseStatTuple(charId: string): [number, number, number, number, number, number] {
+  const key = charId.toLowerCase();
+  if (SIGNATURE_BASE_STATS[key]) return SIGNATURE_BASE_STATS[key];
+  const h = hashSeed(key);
+  return [
+    72 + ((h >>> 0) % 17),
+    72 + ((h >>> 4) % 17),
+    72 + ((h >>> 8) % 17),
+    72 + ((h >>> 12) % 17),
+    72 + ((h >>> 16) % 17),
+    72 + ((h >>> 20) % 17),
+  ];
+}
+
+export function getStatTier(val: number): StatTier {
+  if (val >= 95) return 'UR';
+  if (val >= 88) return 'SSR';
+  if (val >= 80) return 'SR';
+  return 'R';
+}
+
+export function getCharacterStudyStats(
+  charId: string,
+  rarity: CardRarity,
+  bondLevel: number
+): CharacterStudyStatsProfile {
+  const baseTuple = getBaseStatTuple(charId);
+  const rarityBonus = rarity === 'SP' ? 6 : rarity === 'SSR' ? 5 : rarity === 'SR' ? 3 : 0;
+  const bondBonus = Math.min(9, Math.max(0, bondLevel - 1)); // +0 at Lv.1 up to +9 at Lv.10
+
+  const axes: StudyStatAxis[] = STUDY_STAT_META.map((meta, idx) => {
+    const base = baseTuple[idx];
+    const value = Math.min(108, base + rarityBonus + bondBonus);
+    return {
+      key: meta.key,
+      label: meta.label,
+      desc: meta.desc,
+      base,
+      rarityBonus,
+      bondBonus,
+      value,
+      tier: getStatTier(value),
+    };
+  });
+
+  const totalScore = axes.reduce((s, a) => s + a.value, 0);
+  const hasUrBreakthrough = axes.some((a) => a.tier === 'UR');
+  return { axes, totalScore, hasUrBreakthrough };
+}
+
+export interface CharacterTalentBadge {
+  label: string;
+  tier: StatTier;
+  desc: string;
+}
+
+export function getCharacterTalents(
+  char: Pick<CodexCharacter, 'id' | 'tags' | 'motif' | 'personality'>,
+  rarity: CardRarity,
+  bondLevel: number
+): CharacterTalentBadge[] {
+  const badges: CharacterTalentBadge[] = [];
+  const stats = getCharacterStudyStats(char.id, rarity, bondLevel);
+  const topAxis = [...stats.axes].sort((a, b) => b.value - a.value)[0];
+
+  if (topAxis) {
+    badges.push({
+      label: `${topAxis.label}专精`,
+      tier: topAxis.tier,
+      desc: `擅长「${topAxis.label}」维度（当前 ${topAxis.value} 分）：${topAxis.desc}`,
+    });
+  }
+
+  const primaryTags = (char.tags ?? []).slice(0, 2);
+  primaryTags.forEach((tag, idx) => {
+    const tier: StatTier =
+      idx === 0
+        ? rarity === 'SSR' || rarity === 'SP'
+          ? 'SSR'
+          : 'SR'
+        : rarity === 'SSR'
+          ? 'SR'
+          : 'R';
+    badges.push({
+      label: tag,
+      tier,
+      desc: char.personality?.[idx] || `角色核心视觉与性格特征：${char.motif || tag}`,
+    });
+  });
+
+  if (bondLevel >= 10) {
+    badges.push({
+      label: '上岸誓约',
+      tier: 'UR',
+      desc: '信赖满级 Lv.10 觉醒誓约棱镜彩箔，全维度属性大幅增幅',
+    });
+  } else if (bondLevel >= 6) {
+    badges.push({
+      label: '默契流光',
+      tier: 'SSR',
+      desc: '信赖 Lv.6 激活流光印记，卡面折射棱镜光效增强',
+    });
+  } else if (bondLevel >= 2) {
+    badges.push({
+      label: '并肩研友',
+      tier: 'SR',
+      desc: '信赖 Lv.2 已解锁全套专属考研陪读提示语录',
+    });
+  }
+
+  return badges;
+}
+
+export function getFallbackCardSerial(cardId: string): string {
+  const num = (hashSeed(`serial:${cardId}`) % 89999) + 10000;
+  return `JY-814-${num}`;
+}
+
+export function mintCardSerial(cardId: string, sequenceHint: number): string {
+  const mixed = hashSeed(`${cardId}:${sequenceHint}:${Date.now()}`) % 89999 + 10000;
+  return `JY-814-${mixed}`;
+}

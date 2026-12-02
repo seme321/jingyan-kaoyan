@@ -69,6 +69,9 @@ export function hasMeaningfulStudyData(state: MultiCourseStudyState | null | und
   if (Object.values(c.bonds ?? {}).some((v) => Number(v ?? 0) > 0)) return true;
   if ((c.ownedFrames ?? []).some((f) => f !== 'default')) return true;
   if ((c.claimedAchievements ?? []).length > 0) return true;
+  if (Number(c.collectorXp ?? 0) > 0) return true;
+  if ((c.favoriteCards ?? []).length > 0) return true;
+  if ((c.claimedShelfKeys ?? []).length > 0) return true;
   if (c.equippedCardId && c.equippedCardId !== 'sp:dafeyu') return true;
   if (c.equippedFrame && c.equippedFrame !== 'default') return true;
   if (c.daily) {
@@ -316,6 +319,11 @@ function mergeCompanion(
     daily: mergeDaily(local.daily, cloud.daily),
     weekly: mergeWeekly(local.weekly, cloud.weekly),
     claimedAchievements: mergeStringArray(local.claimedAchievements, cloud.claimedAchievements),
+    collectorXp: Math.max(Number(local.collectorXp ?? 0), Number(cloud.collectorXp ?? 0)),
+    pendingChests: Math.max(Number(local.pendingChests ?? 0), Number(cloud.pendingChests ?? 0)),
+    favoriteCards: mergeStringArray(local.favoriteCards, cloud.favoriteCards),
+    claimedShelfKeys: mergeStringArray(local.claimedShelfKeys, cloud.claimedShelfKeys).slice(-24),
+    cardSerials: { ...(cloud.cardSerials ?? {}), ...(local.cardSerials ?? {}) },
   };
 }
 

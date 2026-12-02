@@ -350,6 +350,11 @@ export interface CompanionState {
   daily: DailyCompanionProgress;
   weekly: WeeklyCompanionProgress;
   claimedAchievements: string[];
+  collectorXp?: number;
+  pendingChests?: number;
+  favoriteCards?: string[];
+  claimedShelfKeys?: string[];
+  cardSerials?: Record<string, string>;
 }
 
 export type StudyEvent =

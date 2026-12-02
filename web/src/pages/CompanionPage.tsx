@@ -5,23 +5,33 @@ import {
   CalendarCheck2,
   Check,
   CheckCircle2,
+  Clock,
   Crown,
   ExternalLink,
   Fish,
   Frame,
   Gift,
   Heart,
+  Info,
   Layers,
+  LayoutGrid,
   Lock,
   PackageOpen,
   Search,
   ShoppingBag,
   Sparkles,
   Ticket,
+  TrendingUp,
   Trophy,
   UserCheck,
+  X,
 } from 'lucide-react';
-import { useCompanion, type PackOpenResult } from '../context/CompanionContext';
+import {
+  useCompanion,
+  type OpenPackOptions,
+  type PackOpenResult,
+  type SupplyChestReward,
+} from '../context/CompanionContext';
 import type { CardVariant, CodexCharacter, StageFrameId } from '../types';
 import {
   BOND_PERKS,
@@ -34,12 +44,25 @@ import {
   SELECTOR_COST_VOUCHERS,
   STAGE_FRAMES,
   getBondLevelInfo,
+  getRotatingShelfState,
   type PackId,
+  type RotatingShelfOffer,
 } from '../data/companionConfig';
+import { BoosterPack3D } from '../components/BoosterPack3D';
+import { CharacterRadarChart } from '../components/CharacterRadarChart';
+import { LightConeCard } from '../components/LightConeCard';
+import { LevelUpModal, SupplyChestModal } from '../components/LevelUpModal';
 import { PackOpeningModal } from '../components/PackOpeningModal';
 import { CharacterDetailModal } from '../components/CharacterDetailModal';
 import { SelectorTicketModal } from '../components/SelectorTicketModal';
 import { playUiTick } from '../utils/gachaAudio';
+
+function formatCountdownMs(ms: number): string {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+  const ss = String(sec % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
 
 type CompanionTab = 'missions' | 'shop' | 'codex' | 'stage';
 
@@ -62,12 +85,21 @@ export const CompanionPage: React.FC = () => {
     totalCodexCharacters,
     totalCodexCards,
     displayCheckInStreak,
+    collectorInfo,
+    pendingChests,
+    favoriteCards,
+    claimedShelfKeys,
+    levelUpEvent,
+    dismissLevelUp,
     dailyCheckIn,
     claimDailyMission,
     claimWeeklyMission,
     claimAchievement,
     claimAllRewards,
     openPack,
+    openSupplyChest,
+    toggleFavoriteCard,
+    getCardSerial,
     redeemSelector,
     giftCharacter,
     equipMascot,
@@ -77,11 +109,29 @@ export const CompanionPage: React.FC = () => {
     getBondKey,
   } = useCompanion();
 
+  // Collector rates popover & Supply Chest modal state
+  const [ratesInfoOpen, setRatesInfoOpen] = useState(false);
+  const [chestReward, setChestReward] = useState<SupplyChestReward | null>(null);
+  const [achCategory, setAchCategory] = useState<'all' | 'study' | 'mock' | 'codex'>('all');
+
+  // Rotating market shelf countdown clock (1s tick)
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const shelfState = useMemo(() => getRotatingShelfState(nowMs), [nowMs]);
+  const shelfCountdown = formatCountdownMs(shelfState.nextResetAt - nowMs);
+
   // Shop state
   const [activeBanner, setActiveBanner] = useState<PackId | 'selector'>('deluxe');
   const [showcaseIdx, setShowcaseIdx] = useState(0);
   const [targetVariant, setTargetVariant] = useState<CardVariant>('standard');
-  const [lastPackMeta, setLastPackMeta] = useState<{ packId: PackId; variant: CardVariant }>({
+  const [lastPackMeta, setLastPackMeta] = useState<{
+    packId: PackId;
+    variant: CardVariant;
+    isShelf?: boolean;
+  }>({
     packId: 'starter',
     variant: 'standard',
   });
@@ -89,9 +139,10 @@ export const CompanionPage: React.FC = () => {
   const [shopFeedback, setShopFeedback] = useState<string | null>(null);
   const [selectorOpen, setSelectorOpen] = useState(false);
 
-  // Codex filter state
+  // Codex filter & view mode state
   const [codexVariantFilter, setCodexVariantFilter] = useState<'all' | CardVariant>('all');
-  const [codexLockFilter, setCodexLockFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
+  const [codexLockFilter, setCodexLockFilter] = useState<'all' | 'unlocked' | 'locked' | 'fav'>('all');
+  const [codexViewMode, setCodexViewMode] = useState<'grid' | 'binder'>('grid');
   const [codexQuery, setCodexQuery] = useState('');
   const [detailTarget, setDetailTarget] = useState<{
     char: CodexCharacter;
@@ -111,22 +162,49 @@ export const CompanionPage: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [shopFeedback]);
 
-  const handleOpenPack = (packId: PackId, variantChoice: CardVariant = targetVariant) => {
-    const res = openPack(packId, variantChoice);
+  const handleOpenPack = (
+    packId: PackId,
+    variantChoice: CardVariant = targetVariant,
+    options?: OpenPackOptions
+  ) => {
+    const res = openPack(packId, variantChoice, options);
     if (!res.ok) {
       setShopFeedback(res.message ?? '兑换失败');
       return;
     }
     if (res.result) {
-      setLastPackMeta({ packId, variant: variantChoice });
+      setLastPackMeta({ packId, variant: variantChoice, isShelf: Boolean(options?.shelfKey) });
       setPackResult(res.result);
     }
   };
 
+  const handleOpenShelfOffer = (offer: RotatingShelfOffer) => {
+    handleOpenPack(offer.packId, offer.targetVariant ?? 'standard', {
+      overrideCostFish: offer.costFish,
+      overrideCardCount: offer.cardCount,
+      customPackName: offer.title,
+      skin: offer.skin,
+      shelfKey: offer.slotKey,
+      featuredCharIds: offer.featuredCharIds,
+    });
+  };
+
+  const handleOpenChest = () => {
+    const res = openSupplyChest();
+    if (!res.ok) {
+      setShopFeedback(res.message ?? '暂无可开启的补给箱');
+      return;
+    }
+    if (res.reward) {
+      setChestReward(res.reward);
+    }
+  };
+
   const canOpenLastAgain = useMemo(() => {
+    if (lastPackMeta.isShelf) return false;
     const def = PACK_DEFS.find((p) => p.id === lastPackMeta.packId);
     return Boolean(def && companion.fish >= def.costFish);
-  }, [companion.fish, lastPackMeta.packId]);
+  }, [companion.fish, lastPackMeta.isShelf, lastPackMeta.packId]);
 
   const gachaPoolChars = useMemo(() => {
     if (!catalog) return [];
@@ -211,17 +289,25 @@ export const CompanionPage: React.FC = () => {
           codexVariantFilter === 'all'
             ? ownedVariants.length > 0
             : (effectiveOwnedCards[asset.cardId] ?? 0) > 0;
+        const isFav =
+          codexVariantFilter === 'all'
+            ? (['standard', 'medium', 'chibi'] as CardVariant[]).some((v) =>
+                favoriteCards.includes(c.variants[v].cardId)
+              )
+            : favoriteCards.includes(asset.cardId);
         return {
           char: c,
           displayVariant,
           asset,
           ownedVariants,
           isUnlocked,
+          isFav,
         };
       })
       .filter((item) => {
         if (codexLockFilter === 'unlocked' && !item.isUnlocked) return false;
         if (codexLockFilter === 'locked' && item.isUnlocked) return false;
+        if (codexLockFilter === 'fav' && !item.isFav) return false;
         if (!kw) return true;
         const c = item.char;
         return (
@@ -239,6 +325,7 @@ export const CompanionPage: React.FC = () => {
     codexVariantFilter,
     companion.equippedCardId,
     effectiveOwnedCards,
+    favoriteCards,
   ]);
 
   // All unlocked equippable cards for Stage quick switch
@@ -339,8 +426,104 @@ export const CompanionPage: React.FC = () => {
                 <strong>{unlockedCodexCount} / {totalCodexCards}</strong>
               </div>
             </div>
+            <button
+              type="button"
+              className={`currency-pill chest-btn ${pendingChests > 0 ? 'has-chests' : ''}`}
+              onClick={handleOpenChest}
+              title={
+                pendingChests > 0
+                  ? `点击开启惊喜补给箱（剩余 ${pendingChests} 个）`
+                  : '每开满 3 包或收藏家升级可获赠惊喜补给箱'
+              }
+            >
+              <Gift size={16} />
+              <div>
+                <span>惊喜补给箱</span>
+                <strong>{pendingChests}</strong>
+              </div>
+              {pendingChests > 0 && <span className="chest-pulse-dot">{pendingChests}</span>}
+            </button>
           </div>
         </div>
+
+        {/* Collector Rank Segmented XP Bar & Live Luck Bonus Strip (100bcards-inspired) */}
+        <div className="collector-rank-strip">
+          <div className="collector-rank-left">
+            <span className="collector-lv-badge">
+              <Award size={13} /> Lv.{collectorInfo.level}
+            </span>
+            <strong className="collector-title">{collectorInfo.title}</strong>
+            <div
+              className="collector-xp-segments"
+              aria-label={`收藏家经验进度 ${collectorInfo.progressPct}%`}
+            >
+              {Array.from({ length: 10 }).map((_, idx) => {
+                const filled = collectorInfo.progressPct >= (idx + 1) * 10;
+                const partial =
+                  !filled && collectorInfo.progressPct > idx * 10;
+                return (
+                  <span
+                    key={idx}
+                    className={`collector-seg ${filled ? 'filled' : partial ? 'partial' : ''}`}
+                  />
+                );
+              })}
+            </div>
+            <span className="collector-xp-text">
+              {collectorInfo.nextFloor !== null
+                ? `${collectorInfo.xp} / ${collectorInfo.nextFloor} XP`
+                : `${collectorInfo.xp} XP (MAX)`}
+            </span>
+          </div>
+
+          <div className="collector-rank-right">
+            <span className="collector-luck-pill">
+              <TrendingUp size={12} />
+              SSR 爆率增益 <strong>+{collectorInfo.ssrBonusPct}%</strong>
+            </span>
+            <button
+              type="button"
+              className={`collector-info-btn ${ratesInfoOpen ? 'active' : ''}`}
+              onClick={() => setRatesInfoOpen((v) => !v)}
+              aria-expanded={ratesInfoOpen}
+              title="查看收藏家等级成长与实时爆率说明"
+            >
+              <Info size={13} /> 概率与成长
+            </button>
+          </div>
+        </div>
+
+        {ratesInfoOpen && (
+          <div className="collector-rates-drawer">
+            <div className="collector-rates-head">
+              <span className="hud-code">COLLECTOR PROTOCOL // 等级幸运增益与补给箱机制</span>
+              <button
+                type="button"
+                className="radar-pop-close"
+                onClick={() => setRatesInfoOpen(false)}
+                aria-label="关闭概率说明"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="collector-rates-grid">
+              <div>
+                <strong>经验获取</strong>
+                <p>每抽 1 张卡 +8 XP，每解锁 1 张新档案额外 +12 XP，开启补给箱 +14~25 XP。</p>
+              </div>
+              <div>
+                <strong>实时概率增益（当前 Lv.{collectorInfo.level}）</strong>
+                <p>
+                  每升 1 级永久提升 <strong>+0.6% SSR</strong> 与 <strong>+0.8% SR</strong> 权重（满级 Lv.15 享 +8.4% SSR 幸运加成）。
+                </p>
+              </div>
+              <div>
+                <strong>惊喜补给箱来源</strong>
+                <p>每次收藏家升级赠送 1 个，且每累计拆封 3 包卡额外空投 1 个，开启随机掉落鱼干与凭证！</p>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="companion-nav-tabs" role="tablist" aria-label="养成中心模块">
           <button
@@ -594,66 +777,95 @@ export const CompanionPage: React.FC = () => {
             </section>
           </div>
 
-          {/* One-time Milestones */}
+          {/* One-time Milestones (Trophy Wall with 5-Pip Tier Indicators) */}
           <section className="card-panel">
             <div className="panel-head-flex">
               <div>
                 <h2 className="panel-title">
-                  <Award size={18} className="text-purple" /> 全站里程碑成就（跨板块自动累计）
+                  <Award size={18} className="text-purple" /> 全站里程碑奖杯墙（跨板块自动累计）
                 </h2>
                 <p className="panel-sub-copy">
-                  历史已做题与模考记录已自动计入，首次上线即可直接领取对应阶段小鱼干奖励！
+                  历史已做题与模考记录已自动计入，达成阶段里程碑可领取大额小鱼干奖励
                 </p>
               </div>
-              <span className="hud-code">
-                已达成 {achievements.filter((a) => a.done).length} / {achievements.length}
-              </span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.55rem' }}>
+                <div className="seg-group" role="group" aria-label="奖杯分类筛选">
+                  {(
+                    [
+                      ['all', '全部'],
+                      ['study', '刷题'],
+                      ['mock', '模考'],
+                      ['codex', '收藏'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`seg-btn ${achCategory === key ? 'active' : ''}`}
+                      onClick={() => setAchCategory(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <span className="hud-code">
+                  已达成 {achievements.filter((a) => a.done).length} / {achievements.length}
+                </span>
+              </div>
             </div>
 
             <div className="achievements-grid">
-              {achievements.map((a) => {
-                const pct = Math.min(100, Math.round((a.current / a.target) * 100));
-                return (
-                  <div
-                    key={a.id}
-                    className={`achievement-card ${a.done ? 'done' : ''} ${a.claimed ? 'claimed' : ''}`}
-                  >
-                    <div className="ach-top">
-                      <strong>{a.title}</strong>
-                      <span className="mission-reward">
-                        <Fish size={12} /> +{a.rewardFish}
-                      </span>
-                    </div>
-                    <p className="ach-desc">{a.desc}</p>
-                    <div className="ach-foot">
-                      <div className="ach-bar-box">
-                        <div className="progress-bar-track">
-                          <div
-                            className={`progress-seg ${a.done ? 'mastered' : 'partial'}`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                        <span>
-                          {a.current} / {a.target}
+              {achievements
+                .filter((a) => achCategory === 'all' || a.category === achCategory)
+                .map((a) => {
+                  const pct = Math.min(100, Math.round((a.current / a.target) * 100));
+                  const litPips = Math.floor(pct / 20);
+                  return (
+                    <div
+                      key={a.id}
+                      className={`achievement-card ${a.done ? 'done' : ''} ${a.claimed ? 'claimed' : ''}`}
+                    >
+                      <div className="ach-top">
+                        <strong>{a.title}</strong>
+                        <span className="mission-reward">
+                          <Fish size={12} /> +{a.rewardFish}
                         </span>
                       </div>
-                      {a.claimed ? (
-                        <span className="mission-done-chip">已领</span>
-                      ) : a.done ? (
-                        <button
-                          type="button"
-                          className="btn btn-tactical btn-sm"
-                          onClick={() => claimAchievement(a.id)}
-                        >
-                          领取
-                        </button>
-                      ) : (
-                        <span className="hud-code">{pct}%</span>
-                      )}
+                      <p className="ach-desc">{a.desc}</p>
+                      <div className="ach-tier-pips" aria-hidden="true">
+                        {Array.from({ length: 5 }).map((_, pIdx) => (
+                          <span key={pIdx} className={`ach-pip ${pIdx < litPips ? 'lit' : ''}`} />
+                        ))}
+                      </div>
+                      <div className="ach-foot">
+                        <div className="ach-bar-box">
+                          <div className="progress-bar-track">
+                            <div
+                              className={`progress-seg ${a.done ? 'mastered' : 'partial'}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                          <span>
+                            {a.current} / {a.target}
+                          </span>
+                        </div>
+                        {a.claimed ? (
+                          <span className="mission-done-chip">已领</span>
+                        ) : a.done ? (
+                          <button
+                            type="button"
+                            className="btn btn-tactical btn-sm"
+                            onClick={() => claimAchievement(a.id)}
+                          >
+                            领取
+                          </button>
+                        ) : (
+                          <span className="hud-code">{pct}%</span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
             </div>
           </section>
         </div>
@@ -663,6 +875,93 @@ export const CompanionPage: React.FC = () => {
       {activeTab === 'shop' && (
         <div className="companion-tab-content">
           {shopFeedback && <div className="feedback-banner err">{shopFeedback}</div>}
+
+          {/* Rotating Market Shelf (100bcards-inspired 30-min countdown + Free Sample Booster Pack!) */}
+          <section className="card-panel rotating-shelf-panel">
+            <div className="panel-head-flex">
+              <div>
+                <div className="page-kicker">ROTATING MARKET // 限时轮换货架</div>
+                <h2 className="panel-title">
+                  <Sparkles size={18} className="text-yellow" /> 星港特惠卡包货架（含每期免费体验包）
+                </h2>
+              </div>
+              <div className="shelf-countdown-pill" title="每 30 分钟自动轮换特惠卡包并刷新免费单抽包领取资格">
+                <Clock size={13} />
+                <span>货架重置</span>
+                <strong>{shelfCountdown}</strong>
+              </div>
+            </div>
+
+            <div className="rotating-shelf-grid">
+              {shelfState.offers.map((offer) => {
+                const claimed = claimedShelfKeys.includes(offer.slotKey);
+                const affordable = companion.fish >= offer.costFish;
+                return (
+                  <div
+                    key={offer.slotKey}
+                    className={`shelf-offer-card skin-${offer.skin} ${claimed ? 'is-claimed' : ''}`}
+                    style={{ '--offer-accent': offer.accentColor } as React.CSSProperties}
+                  >
+                    <div className="shelf-offer-pouch">
+                      <BoosterPack3D
+                        skin={offer.skin}
+                        title={offer.title.replace('包', '')}
+                        cardCount={offer.cardCount}
+                        size="mini"
+                      />
+                    </div>
+                    <div className="shelf-offer-info">
+                      <div className="shelf-offer-top">
+                        <span className={`shelf-offer-badge ${offer.isFree ? 'is-free' : ''}`}>
+                          {offer.badge}
+                        </span>
+                        <span className="hud-code">{offer.cardCount} 张 / 包</span>
+                      </div>
+                      <h3>{offer.title}</h3>
+                      <p>{offer.subtitle}</p>
+                      <div className="shelf-offer-foot">
+                        <div className="shelf-price">
+                          {offer.isFree ? (
+                            <strong className="text-emerald">FREE 免费</strong>
+                          ) : (
+                            <>
+                              <Fish size={13} className="text-yellow" />
+                              <strong>{offer.costFish}</strong>
+                              {offer.originalCostFish && (
+                                <del>{offer.originalCostFish}</del>
+                              )}
+                            </>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${
+                            claimed
+                              ? 'btn-secondary'
+                              : offer.isFree
+                                ? 'btn-tactical'
+                                : affordable
+                                  ? 'btn-primary'
+                                  : 'btn-secondary'
+                          }`}
+                          disabled={claimed || !affordable}
+                          onClick={() => handleOpenShelfOffer(offer)}
+                        >
+                          {claimed
+                            ? '本轮已领'
+                            : offer.isFree
+                              ? '免费手撕 1 包'
+                              : affordable
+                                ? '手撕此包'
+                                : '鱼干不足'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
 
           <section
             className={`warp-hub banner-${activeBanner}`}
@@ -950,7 +1249,7 @@ export const CompanionPage: React.FC = () => {
                           >
                             <PackageOpen size={16} />
                             {affordable
-                              ? `立即跃迁 ${activePackDef.cardCount} 连`
+                              ? `手撕 ${activePackDef.cardCount} 连金属箔卡包`
                               : `小鱼干不足（差 ${deficit}）`}
                           </button>
                         </>
@@ -1196,6 +1495,32 @@ export const CompanionPage: React.FC = () => {
                   >
                     未解锁
                   </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${codexLockFilter === 'fav' ? 'active' : ''}`}
+                    onClick={() => setCodexLockFilter('fav')}
+                  >
+                    <Heart size={12} fill={codexLockFilter === 'fav' ? 'currentColor' : 'none'} /> 心动 ({favoriteCards.length})
+                  </button>
+                </div>
+
+                <div className="seg-group" role="group" aria-label="图鉴展示模式">
+                  <button
+                    type="button"
+                    className={`seg-btn ${codexViewMode === 'grid' ? 'active' : ''}`}
+                    onClick={() => setCodexViewMode('grid')}
+                    title="标准档案网格视图"
+                  >
+                    <LayoutGrid size={13} /> 档案网格
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${codexViewMode === 'binder' ? 'active' : ''}`}
+                    onClick={() => setCodexViewMode('binder')}
+                    title="3D 实体卡砖卡册视图（支持悬停折光与翻看卡背）"
+                  >
+                    <Sparkles size={13} /> 3D 卡册
+                  </button>
                 </div>
               </div>
 
@@ -1214,9 +1539,61 @@ export const CompanionPage: React.FC = () => {
               <div className="empty-mini">正在加载角色图鉴档案…</div>
             ) : codexCards.length === 0 ? (
               <div className="empty-mini">没有符合当前筛选条件的角色档案。</div>
+            ) : codexViewMode === 'binder' ? (
+              <div className="codex-binder-grid">
+                {codexCards.map(({ char, displayVariant, asset, isUnlocked, isFav }) => {
+                  const isEquipped = companion.equippedCardId === asset.cardId;
+                  const bondLv = getBondLevelInfo(companion.bonds[char.id] ?? 0).level;
+                  const serial = getCardSerial(asset.cardId);
+                  return (
+                    <div key={char.id} className="codex-binder-slot">
+                      <LightConeCard
+                        name={char.name}
+                        code={char.code}
+                        subtitle={char.subtitle}
+                        variantLabel={asset.label}
+                        rarity={asset.rarity}
+                        color={char.color}
+                        sprite={asset.sprite}
+                        hook={char.hook}
+                        serial={serial}
+                        bondLevel={bondLv}
+                        ownedCount={effectiveOwnedCards[asset.cardId] ?? 0}
+                        isEquipped={isEquipped}
+                        isLocked={!isUnlocked}
+                        flippable={isUnlocked}
+                        interactive={isUnlocked}
+                        size="compact"
+                        onClick={() => setDetailTarget({ char, variant: displayVariant })}
+                        footer={
+                          <div className="binder-slot-bar">
+                            <span className="binder-serial">
+                              {isUnlocked ? `NO. ${serial}` : 'LOCKED'}
+                            </span>
+                            {isUnlocked && (
+                              <button
+                                type="button"
+                                className={`binder-fav-btn ${isFav ? 'is-fav' : ''}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleFavoriteCard(asset.cardId);
+                                }}
+                                title={isFav ? '取消心动收藏' : '加入心动收藏'}
+                                aria-label={isFav ? '取消心动收藏' : '加入心动收藏'}
+                              >
+                                <Heart size={13} fill={isFav ? 'currentColor' : 'none'} />
+                              </button>
+                            )}
+                          </div>
+                        }
+                      />
+                    </div>
+                  );
+                })}
+              </div>
             ) : (
               <div className="codex-gallery-grid">
-                {codexCards.map(({ char, displayVariant, asset, ownedVariants, isUnlocked }) => {
+                {codexCards.map(({ char, displayVariant, asset, ownedVariants, isUnlocked, isFav }) => {
                   const isEquipped = companion.equippedCardId === asset.cardId;
                   const bondLv = getBondLevelInfo(companion.bonds[char.id] ?? 0).level;
                   return (
@@ -1246,6 +1623,20 @@ export const CompanionPage: React.FC = () => {
                             </span>
                           )}
                         </div>
+                        {isUnlocked && (
+                          <button
+                            type="button"
+                            className={`codex-card-heart ${isFav ? 'is-fav' : ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleFavoriteCard(asset.cardId);
+                            }}
+                            title={isFav ? '取消心动收藏' : '加入心动收藏'}
+                            aria-label={isFav ? '取消心动收藏' : '加入心动收藏'}
+                          >
+                            <Heart size={14} fill={isFav ? 'currentColor' : 'none'} />
+                          </button>
+                        )}
                         {/* 3 Variant Unlock Pips */}
                         <div className="codex-variant-pips" title="Q版 / 中间体型 / 标准版 解锁进度">
                           {(['chibi', 'medium', 'standard'] as CardVariant[]).map((v) => {
@@ -1411,6 +1802,18 @@ export const CompanionPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Live 6-Axis Radar Chart linked to Active Mascot Bond Growth */}
+              <div className="stage-radar-wrap">
+                <CharacterRadarChart
+                  charId={activeMascot.bondKey}
+                  charName={activeMascot.name}
+                  rarity={activeMascot.rarity}
+                  bondLevel={activeBondInfo.level}
+                  accentColor={activeMascot.color}
+                  allCharacters={catalog?.characters}
+                />
+              </div>
+
               {/* Global Scope Toggle */}
               <div className="stage-scope-row">
                 <div>
@@ -1502,14 +1905,18 @@ export const CompanionPage: React.FC = () => {
 
       <CharacterDetailModal
         character={detailTarget?.char ?? null}
+        allCharacters={catalog?.characters}
         initialVariant={detailTarget?.variant ?? 'standard'}
         ownedCards={effectiveOwnedCards}
+        favoriteCards={favoriteCards}
+        cardSerials={companion.cardSerials}
         bondXp={detailTarget ? companion.bonds[detailTarget.char.id] ?? 0 : 0}
         fishBalance={companion.fish}
         equippedCardId={companion.equippedCardId}
         onClose={() => setDetailTarget(null)}
         onEquip={(cid) => equipMascot(cid)}
         onGift={(charId, giftId) => giftCharacter(charId, giftId)}
+        onToggleFavorite={(cid) => toggleFavoriteCard(cid)}
       />
 
       <SelectorTicketModal
@@ -1520,6 +1927,18 @@ export const CompanionPage: React.FC = () => {
         vouchersBalance={companion.vouchers}
         onClose={() => setSelectorOpen(false)}
         onRedeem={(cid, payWith) => redeemSelector(cid, payWith)}
+      />
+
+      <LevelUpModal
+        event={!packResult && !chestReward ? levelUpEvent : null}
+        onClose={dismissLevelUp}
+      />
+
+      <SupplyChestModal
+        reward={chestReward}
+        remainingChests={pendingChests}
+        onClose={() => setChestReward(null)}
+        onOpenAnother={handleOpenChest}
       />
     </div>
   );
