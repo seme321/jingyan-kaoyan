@@ -219,6 +219,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       root.setAttribute('data-theme', nextTheme);
       root.setAttribute('data-font-size', fontSize);
       root.setAttribute('data-font-family', fontFamily);
+      root.setAttribute('data-motion', multi.settings.animatedBg === false ? 'reduced' : 'full');
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
         metaTheme.setAttribute('content', nextTheme === 'dark' ? '#0a0e14' : '#eceff3');

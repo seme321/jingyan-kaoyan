@@ -12,8 +12,10 @@ import './styles/shell.css';
 import './styles/pages.css';
 import './styles/companion-shared.css';
 import './styles/upgrades.css';
+import './styles/luminous.css';
 import App from './App';
 import { registerAppServiceWorker } from './utils/swUpdate';
+import { initLuminousPointerTracking } from './utils/luminousPointer';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
@@ -21,4 +23,5 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   </React.StrictMode>
 );
 
+initLuminousPointerTracking();
 registerAppServiceWorker();

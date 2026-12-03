@@ -1,0 +1,733 @@
+/* ============================================================================
+   LUMINOUS OPTICS SYSTEM
+   1. Input Focus Flowing Light (输入框聚焦流光)
+   2. Gradient Glowing Borders (渐变发光边框)
+   3. AI Ambient Glow Borders (AI 氛围光边框)
+   4. Micro-Luminous Specular Edge + Pointer Border Sweep (微光描边)
+   ============================================================================ */
+
+/* 1.1 CSS Houdini Angle Property, Keyframes & Dual-Theme Optical Tokens */
+@property --lux-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+@keyframes lux-spin {
+  to {
+    --lux-angle: 360deg;
+  }
+}
+
+@keyframes lux-beam-slide {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -20% 0;
+  }
+}
+
+@keyframes lux-ai-breathe {
+  0%,
+  100% {
+    box-shadow:
+      0 18px 48px rgba(0, 4, 12, 0.56),
+      0 0 22px rgba(34, 199, 242, 0.14),
+      0 0 38px rgba(167, 139, 250, 0.10);
+  }
+  50% {
+    box-shadow:
+      0 22px 56px rgba(0, 4, 12, 0.64),
+      0 0 30px rgba(34, 199, 242, 0.24),
+      0 0 52px rgba(167, 139, 250, 0.18);
+  }
+}
+
+@keyframes lux-ai-breathe-light {
+  0%,
+  100% {
+    box-shadow:
+      0 14px 36px rgba(15, 23, 36, 0.14),
+      0 0 18px rgba(0, 119, 200, 0.10),
+      0 0 30px rgba(109, 40, 217, 0.08);
+  }
+  50% {
+    box-shadow:
+      0 18px 44px rgba(15, 23, 36, 0.18),
+      0 0 24px rgba(0, 119, 200, 0.18),
+      0 0 40px rgba(109, 40, 217, 0.14);
+  }
+}
+
+@keyframes lux-sheen-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.72;
+  }
+  100% {
+    transform: translateX(240%) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+:root,
+html[data-theme='dark'] {
+  --lux-c1: #22c7f2;
+  --lux-c2: #2dd4bf;
+  --lux-c3: #7c83ff;
+  --lux-c4: #a78bfa;
+  --lux-gold: #f4c430;
+  --lux-core: #e8fbff;
+
+  --lux-focus-ring: rgba(34, 199, 242, 0.20);
+  --lux-halo-soft: rgba(34, 199, 242, 0.16);
+  --lux-halo-ai: rgba(167, 139, 250, 0.16);
+  --lux-micro-top: rgba(232, 251, 255, 0.14);
+  --lux-micro-rim: rgba(148, 210, 255, 0.18);
+  --lux-pointer-edge: rgba(56, 210, 252, 0.78);
+}
+
+html[data-theme='light'] {
+  --lux-c1: #0077c8;
+  --lux-c2: #0d9488;
+  --lux-c3: #6366f1;
+  --lux-c4: #7c3aed;
+  --lux-gold: #d99b00;
+  --lux-core: #ffffff;
+
+  --lux-focus-ring: rgba(0, 119, 200, 0.16);
+  --lux-halo-soft: rgba(0, 119, 200, 0.12);
+  --lux-halo-ai: rgba(109, 40, 217, 0.11);
+  --lux-micro-top: rgba(255, 255, 255, 0.85);
+  --lux-micro-rim: rgba(0, 119, 200, 0.16);
+  --lux-pointer-edge: rgba(0, 119, 200, 0.72);
+}
+
+/* ============================================================================
+   1.2 INPUT FOCUS FLOWING LIGHT (输入框聚焦流光)
+   ============================================================================ */
+.ui-input,
+.ui-select,
+.draft-textarea,
+.gb-input,
+.gb-textarea,
+.personal-note-box textarea {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.22s ease,
+    background-color 0.18s ease;
+}
+
+.ui-input:focus,
+.ui-select:focus,
+.draft-textarea:focus,
+.gb-input:focus,
+.gb-textarea:focus,
+.personal-note-box textarea:focus {
+  outline: none;
+  border: 1px solid transparent;
+  background-image:
+    linear-gradient(var(--bg-input), var(--bg-input)),
+    conic-gradient(
+      from var(--lux-angle),
+      var(--lux-c1) 0%,
+      var(--lux-core) 14%,
+      var(--lux-c3) 34%,
+      var(--lux-c2) 56%,
+      var(--lux-c4) 76%,
+      var(--lux-c1) 100%
+    );
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  animation: lux-spin 3.2s linear infinite;
+  box-shadow:
+    0 0 0 3px var(--lux-focus-ring),
+    0 8px 22px var(--lux-halo-soft);
+}
+
+/* Wrapper-based inputs */
+.search-input-wrap,
+.ws-search-box {
+  box-shadow: inset 0 1px 0 var(--lux-micro-top);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.22s ease,
+    color 0.16s ease;
+}
+
+.search-input-wrap:focus-within,
+.ws-search-box:focus-within {
+  border: 1px solid transparent;
+  background-image:
+    linear-gradient(var(--bg-input), var(--bg-input)),
+    conic-gradient(
+      from var(--lux-angle),
+      var(--lux-c1) 0%,
+      var(--lux-core) 16%,
+      var(--lux-c3) 38%,
+      var(--lux-c2) 60%,
+      var(--lux-c4) 80%,
+      var(--lux-c1) 100%
+    );
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  animation: lux-spin 3.2s linear infinite;
+  box-shadow:
+    0 0 0 3px var(--lux-focus-ring),
+    0 8px 22px var(--lux-halo-soft);
+}
+
+.math-note-editor {
+  transition:
+    border-color 0.22s ease,
+    box-shadow 0.24s ease;
+}
+
+.math-note-editor:focus-within {
+  border: 1px solid transparent;
+  background-image:
+    linear-gradient(var(--bg-elevated), var(--bg-elevated)),
+    conic-gradient(
+      from var(--lux-angle),
+      var(--lux-c1) 0%,
+      var(--lux-core) 15%,
+      var(--lux-c4) 40%,
+      var(--lux-c2) 66%,
+      var(--lux-c1) 100%
+    );
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  animation: lux-spin 3.8s linear infinite;
+  box-shadow:
+    0 0 0 3px var(--lux-focus-ring),
+    0 10px 26px var(--lux-halo-soft);
+}
+
+.gb-textarea-wrap {
+  border-radius: var(--radius-xs);
+  transition: box-shadow 0.2s ease;
+}
+
+.gb-textarea-wrap:focus-within {
+  box-shadow: 0 8px 24px var(--lux-halo-soft);
+}
+
+/* Global Search Input Row Bottom Flowing Beam */
+.gsearch-input-row {
+  position: relative;
+}
+
+.gsearch-input-row::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--lux-c1) 20%,
+    var(--lux-core) 45%,
+    var(--lux-c4) 70%,
+    var(--lux-c2) 88%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  transition: opacity 0.2s ease;
+}
+
+.gsearch-input-row:focus-within::after {
+  opacity: 1;
+  animation: lux-beam-slide 2.8s linear infinite;
+}
+
+/* ============================================================================
+   1.3 GRADIENT GLOWING BORDERS (渐变发光边框)
+   ============================================================================ */
+/* Hero Terminal Top Flowing Rail */
+.hero-terminal {
+  box-shadow:
+    var(--shadow-card),
+    inset 0 1px 0 var(--lux-micro-top),
+    0 0 28px rgba(34, 199, 242, 0.08);
+}
+
+.hero-terminal::before {
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    var(--lux-gold) 0%,
+    var(--lux-gold) 128px,
+    var(--lux-c1) 210px,
+    var(--lux-core) 44%,
+    var(--lux-c4) 68%,
+    var(--lux-c2) 86%,
+    var(--lux-c1) 100%
+  );
+  background-size: 200% 100%;
+  animation: lux-beam-slide 7s linear infinite;
+  box-shadow: 0 0 12px var(--lux-halo-soft);
+}
+
+/* Hero Operator Stage (preserving ::before / ::after tactical reticles) */
+.hero-operator-stage {
+  border: 1px solid transparent;
+  background:
+    radial-gradient(
+      circle at 50% 42%,
+      color-mix(in srgb, var(--operator-accent, var(--primary)) 18%, transparent),
+      transparent 66%
+    ),
+    linear-gradient(180deg, var(--bg-elevated) 0%, var(--bg-input) 100%),
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--operator-accent, var(--lux-c1)) 75%, transparent) 0%,
+      var(--lux-c4) 48%,
+      var(--lux-gold) 100%
+    );
+  background-origin: padding-box, padding-box, border-box;
+  background-clip: padding-box, padding-box, border-box;
+  transition:
+    box-shadow 0.24s ease,
+    transform 0.2s ease;
+}
+
+.hero-operator-stage:hover {
+  border-color: transparent;
+  box-shadow:
+    inset 0 0 32px color-mix(in srgb, var(--operator-accent, var(--primary)) 16%, transparent),
+    0 10px 28px var(--lux-halo-soft),
+    0 0 18px var(--lux-halo-ai);
+}
+
+/* Generic Modal Panel with Gradient Luminous Frame */
+.modal-panel {
+  border: 1.5px solid transparent;
+  background-image:
+    linear-gradient(var(--bg-surface), var(--bg-surface)),
+    linear-gradient(
+      135deg,
+      var(--lux-gold) 0%,
+      var(--lux-c1) 36%,
+      var(--lux-c4) 72%,
+      var(--lux-c2) 100%
+    );
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow:
+    var(--shadow-pop),
+    0 0 28px var(--lux-halo-soft),
+    inset 0 1px 0 var(--lux-micro-top);
+}
+
+/* ROI, Featured Workshop, Gold Toast, Active Pills, Fish Chip */
+.roi-card {
+  border: 1px solid transparent;
+  border-top: 2px solid transparent;
+  background-image:
+    linear-gradient(var(--bg-elevated), var(--bg-elevated)),
+    linear-gradient(135deg, var(--lux-gold) 0%, var(--lux-c1) 55%, var(--lux-c4) 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+}
+
+.ws-card.is-featured {
+  border: 1px solid transparent;
+  border-top: 2px solid transparent;
+  background-image:
+    linear-gradient(var(--bg-surface), var(--bg-surface)),
+    linear-gradient(135deg, var(--lux-gold) 0%, var(--lux-c1) 60%, var(--lux-c4) 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow: var(--shadow-card), 0 0 20px rgba(244, 196, 48, 0.12);
+}
+
+.reward-toast.tone-gold {
+  border: 1px solid transparent;
+  border-left: 3px solid var(--lux-gold);
+  background-image:
+    linear-gradient(var(--bg-surface), var(--bg-surface)),
+    linear-gradient(135deg, var(--lux-gold) 0%, var(--lux-c1) 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+}
+
+.course-pill.active {
+  box-shadow:
+    0 0 0 1px rgba(244, 196, 48, 0.35),
+    0 6px 18px rgba(244, 196, 48, 0.16);
+}
+
+.nav-fish-chip {
+  box-shadow: inset 0 1px 0 var(--lux-micro-top);
+}
+
+/* Primary & Tactical Action Buttons Sheen Sweep */
+.btn-primary,
+.btn-tactical {
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-primary::after,
+.btn-tactical::after {
+  content: '';
+  position: absolute;
+  top: -20%;
+  left: 0;
+  width: 44%;
+  height: 140%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.42) 50%,
+    transparent 100%
+  );
+  transform: translateX(-160%) skewX(-22deg);
+  pointer-events: none;
+  opacity: 0;
+}
+
+.btn-primary:hover:not(:disabled)::after,
+.btn-tactical:hover:not(:disabled)::after {
+  animation: lux-sheen-sweep 0.72s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* ============================================================================
+   1.4 AI AMBIENT GLOW BORDERS (AI 氛围光边框)
+   ============================================================================ */
+/* Global Search Modal (Ctrl+K) — Live Rotating Aurora AI Border */
+.gsearch-modal {
+  border: 1.5px solid transparent;
+  border-top: 2px solid transparent;
+  background-image:
+    linear-gradient(var(--bg-surface), var(--bg-surface)),
+    conic-gradient(
+      from var(--lux-angle),
+      var(--lux-c1) 0%,
+      var(--lux-c3) 24%,
+      var(--lux-c4) 48%,
+      var(--lux-c2) 74%,
+      var(--lux-c1) 100%
+    );
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  animation:
+    lux-spin 7s linear infinite,
+    lux-ai-breathe 6s ease-in-out infinite;
+}
+
+html[data-theme='light'] .gsearch-modal {
+  animation:
+    lux-spin 7s linear infinite,
+    lux-ai-breathe-light 6s ease-in-out infinite;
+}
+
+/* Hydraulics Lab Canvas & SW Update Banner */
+.lab-canvas-card {
+  border: 1px solid transparent;
+  background-image:
+    linear-gradient(var(--bg-surface), var(--bg-surface)),
+    linear-gradient(135deg, var(--lux-c1) 0%, var(--lux-c3) 45%, var(--lux-c2) 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  box-shadow:
+    var(--shadow-card),
+    0 0 24px var(--lux-halo-soft),
+    0 0 36px var(--lux-halo-ai);
+}
+
+.sw-update-banner {
+  border: 1px solid transparent;
+  border-left: 3px solid var(--lux-c1);
+  background-image:
+    linear-gradient(var(--bg-surface), var(--bg-surface)),
+    conic-gradient(
+      from var(--lux-angle),
+      var(--lux-c1) 0%,
+      var(--lux-c4) 35%,
+      var(--lux-c2) 70%,
+      var(--lux-c1) 100%
+    );
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  animation: lux-spin 6s linear infinite;
+  box-shadow:
+    var(--shadow-pop),
+    0 0 24px var(--lux-halo-soft);
+}
+
+/* Smart Mock Cards & Header Search Chip */
+.smart-mock-btn {
+  border: 1px solid transparent;
+  border-left: 3px solid var(--lux-c1);
+  background-image:
+    linear-gradient(var(--bg-elevated), var(--bg-elevated)),
+    linear-gradient(135deg, var(--lux-micro-rim) 0%, rgba(167, 139, 250, 0.28) 100%);
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  transition:
+    transform 0.16s ease,
+    box-shadow 0.22s ease;
+}
+
+.smart-mock-btn:hover,
+.smart-mock-btn:focus-visible {
+  border-color: transparent;
+  border-left-color: var(--lux-c1);
+  background-image:
+    linear-gradient(var(--bg-elevated), var(--bg-elevated)),
+    conic-gradient(
+      from var(--lux-angle),
+      var(--lux-c1) 0%,
+      var(--lux-c4) 40%,
+      var(--lux-c2) 72%,
+      var(--lux-c1) 100%
+    );
+  animation: lux-spin 4.2s linear infinite;
+  box-shadow:
+    0 10px 26px var(--lux-halo-soft),
+    0 0 18px var(--lux-halo-ai);
+}
+
+.nav-search-chip {
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.22s ease,
+    background-color 0.16s ease;
+}
+
+.nav-search-chip:hover,
+.nav-search-chip:focus-visible {
+  border: 1px solid transparent;
+  background-image:
+    linear-gradient(var(--bg-elevated), var(--bg-elevated)),
+    conic-gradient(
+      from var(--lux-angle),
+      var(--lux-c1) 0%,
+      var(--lux-c4) 45%,
+      var(--lux-c2) 75%,
+      var(--lux-c1) 100%
+    );
+  background-origin: padding-box, border-box;
+  background-clip: padding-box, border-box;
+  animation: lux-spin 4s linear infinite;
+  box-shadow: 0 0 16px var(--lux-halo-soft);
+}
+
+/* Calm AI Ambient Glow for Reading-Heavy Solution Panels (No High-Freq Spin) */
+.q-solution-panel {
+  border: 1px solid transparent;
+  border-top: 1.5px solid transparent;
+  background-image:
+    radial-gradient(480px 140px at 92% 0%, rgba(167, 139, 250, 0.08), transparent 70%),
+    linear-gradient(var(--bg-elevated), var(--bg-elevated)),
+    linear-gradient(
+      90deg,
+      var(--lux-c1) 0%,
+      var(--lux-c3) 48%,
+      var(--lux-c2) 100%
+    );
+  background-origin: padding-box, padding-box, border-box;
+  background-clip: padding-box, padding-box, border-box;
+  box-shadow:
+    inset 0 1px 0 var(--lux-micro-top),
+    0 10px 26px rgba(34, 199, 242, 0.07);
+}
+
+html[data-theme='light'] .q-solution-panel {
+  background-image:
+    radial-gradient(480px 140px at 92% 0%, rgba(109, 40, 217, 0.05), transparent 70%),
+    linear-gradient(var(--bg-elevated), var(--bg-elevated)),
+    linear-gradient(
+      90deg,
+      var(--lux-c1) 0%,
+      var(--lux-c3) 48%,
+      var(--lux-c2) 100%
+    );
+  box-shadow:
+    inset 0 1px 0 var(--lux-micro-top),
+    0 6px 20px rgba(0, 119, 200, 0.06);
+}
+
+.sol-answer-box {
+  box-shadow:
+    inset 0 1px 0 var(--lux-micro-top),
+    0 0 18px rgba(34, 199, 242, 0.06);
+}
+
+.mascot-tip {
+  box-shadow:
+    inset 0 1px 0 var(--lux-micro-top),
+    0 4px 16px rgba(34, 199, 242, 0.06);
+}
+
+/* ============================================================================
+   1.5 MICRO-LUMINOUS SPECULAR EDGE + POINTER BORDER SWEEP (微光描边)
+   ============================================================================ */
+.arch-card,
+.year-dossier-card,
+.chapter-card,
+.method-card,
+.formula-card,
+.smart-mock-btn,
+.roi-card,
+.ws-card,
+.broadcast-bar,
+.sketchpad-shell {
+  position: relative;
+  box-shadow:
+    var(--shadow-card),
+    inset 0 1px 0 var(--lux-micro-top);
+}
+
+.arch-card::after,
+.year-dossier-card::after,
+.chapter-card::after,
+.method-card::after,
+.formula-card::after,
+.smart-mock-btn::after,
+.roi-card::after,
+.ws-card::after,
+.broadcast-bar::after,
+.sketchpad-shell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 0;
+  background: radial-gradient(
+    240px circle at var(--lux-mx, -240px) var(--lux-my, -240px),
+    var(--lux-pointer-edge),
+    rgba(167, 139, 250, 0.32) 38%,
+    transparent 74%
+  );
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  transition: opacity 0.22s ease;
+}
+
+.arch-card:hover::after,
+.year-dossier-card:hover::after,
+.chapter-card:hover::after,
+.method-card:hover::after,
+.formula-card:hover::after,
+.smart-mock-btn:hover::after,
+.roi-card:hover::after,
+.ws-card:hover::after,
+.broadcast-bar:hover::after,
+.sketchpad-shell:hover::after {
+  opacity: 1;
+}
+
+/* Specular Top-Rim Micro-Luminous Accent on Standard Controls & Cards */
+.course-switcher-btn,
+.nav-util-chip,
+.btn-secondary,
+.card-panel,
+.q-card,
+.studio-card {
+  box-shadow:
+    var(--shadow-card, none),
+    inset 0 1px 0 var(--lux-micro-top);
+}
+
+.course-switcher-btn,
+.nav-util-chip,
+.btn-secondary {
+  box-shadow: inset 0 1px 0 var(--lux-micro-top);
+}
+
+.course-switcher-btn:hover,
+.nav-util-chip:hover,
+.btn-secondary:hover:not(:disabled) {
+  box-shadow:
+    inset 0 1px 0 var(--lux-micro-top),
+    0 0 12px var(--lux-halo-soft);
+}
+
+/* ============================================================================
+   1.6 REDUCED MOTION & PRINT ISOLATION
+   ============================================================================ */
+html[data-motion='reduced'] *,
+html[data-motion='reduced'] *::before,
+html[data-motion='reduced'] *::after {
+  animation: none !important;
+}
+
+html[data-motion='reduced'] .arch-card::after,
+html[data-motion='reduced'] .year-dossier-card::after,
+html[data-motion='reduced'] .chapter-card::after,
+html[data-motion='reduced'] .method-card::after,
+html[data-motion='reduced'] .formula-card::after,
+html[data-motion='reduced'] .smart-mock-btn::after,
+html[data-motion='reduced'] .roi-card::after,
+html[data-motion='reduced'] .ws-card::after,
+html[data-motion='reduced'] .broadcast-bar::after,
+html[data-motion='reduced'] .sketchpad-shell::after {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-input:focus,
+  .ui-select:focus,
+  .draft-textarea:focus,
+  .gb-input:focus,
+  .gb-textarea:focus,
+  .personal-note-box textarea:focus,
+  .search-input-wrap:focus-within,
+  .ws-search-box:focus-within,
+  .math-note-editor:focus-within,
+  .gsearch-input-row:focus-within::after,
+  .hero-terminal::before,
+  .btn-primary::after,
+  .btn-tactical::after,
+  .gsearch-modal,
+  .sw-update-banner,
+  .smart-mock-btn:hover,
+  .nav-search-chip:hover {
+    animation: none !important;
+  }
+}
+
+@media print {
+  .q-card,
+  .studio-card,
+  .q-solution-panel,
+  .sol-answer-box,
+  .personal-note-box,
+  .page-header-card {
+    background-image: none !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+  }
+
+  .arch-card::after,
+  .year-dossier-card::after,
+  .chapter-card::after,
+  .method-card::after,
+  .formula-card::after,
+  .smart-mock-btn::after,
+  .roi-card::after,
+  .ws-card::after,
+  .broadcast-bar::after,
+  .sketchpad-shell::after {
+    display: none !important;
+  }
+}
