@@ -15,10 +15,6 @@ import {
   saveInstalledPack,
   setInstalledPackEnabled,
 } from '../utils/workshopDb';
-import {
-  buildInstalledPackRecord,
-  parseAndValidateWorkshopZip,
-} from '../utils/workshopPack';
 
 interface WorkshopContextValue {
   ready: boolean;
@@ -98,6 +94,9 @@ export const WorkshopProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       bytes: Uint8Array,
       source: 'workshop' | 'local'
     ): Promise<{ ok: true; pack: InstalledWorkshopPack } | { ok: false; errors: string[] }> => {
+      const { buildInstalledPackRecord, parseAndValidateWorkshopZip } = await import(
+        '../utils/workshopPack'
+      );
       const parsedRes = await parseAndValidateWorkshopZip(bytes);
       if (!parsedRes.ok) {
         return parsedRes;

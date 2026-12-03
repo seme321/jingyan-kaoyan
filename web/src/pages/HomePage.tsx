@@ -55,8 +55,7 @@ export const HomePage: React.FC = () => {
     courses,
     currentCourse,
     setCourseId,
-    allQuestions,
-    papersByYear,
+    questionIndex,
     chapters,
     formulas,
     yearsMeta,
@@ -91,7 +90,7 @@ export const HomePage: React.FC = () => {
     let wrongBook = 0;
     let dueCount = 0;
     let fav = 0;
-    for (const q of allQuestions) {
+    for (const q of questionIndex) {
       const r = getRecord(q.id);
       if (r.status === 'mastered') mastered++;
       else if (r.status === 'partial') partial++;
@@ -103,9 +102,9 @@ export const HomePage: React.FC = () => {
       if (r.favorite) fav++;
     }
     const practiced = mastered + partial + wrong;
-    const uniqueMethods = new Set(allQuestions.map((q) => q.method)).size;
+    const uniqueMethods = new Set(questionIndex.map((q) => q.method)).size;
     return {
-      total: allQuestions.length,
+      total: questionIndex.length,
       practiced,
       mastered,
       partial,
@@ -115,7 +114,7 @@ export const HomePage: React.FC = () => {
       fav,
       uniqueMethods,
     };
-  }, [allQuestions, getRecord]);
+  }, [questionIndex, getRecord]);
 
   const bestMockByYear = useMemo(() => {
     const map: Record<number, { score: number; max: number }> = {};
@@ -241,7 +240,7 @@ export const HomePage: React.FC = () => {
                   setExportingReport(true);
                   try {
                     const topChapters = chapters.slice(0, 5).map((ch) => {
-                      const qs = allQuestions.filter((q) => q.chapter === ch.chapter);
+                      const qs = questionIndex.filter((q) => q.chapter === ch.chapter);
                       const m = qs.filter((q) => getRecord(q.id).status === 'mastered').length;
                       return {
                         name: `CH.${String(ch.chapter).padStart(2, '0')} ${ch.name}`,
@@ -469,8 +468,7 @@ export const HomePage: React.FC = () => {
             <div className="arch-cards-grid cols-3">
               {yearsMeta.slice(0, 6).map((ym) => {
                 const isReady = ym.status === 'ready';
-                const paper = papersByYear[ym.year];
-                const qs = paper?.questions ?? [];
+                const qs = questionIndex.filter((q) => q.year === ym.year);
                 let mCnt = 0;
                 let pCnt = 0;
                 let wCnt = 0;

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jingyan-multi-v47';
+const CACHE_NAME = 'jingyan-multi-v48';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -31,10 +31,10 @@ async function precacheCourseBundles(cache) {
       : [];
     await Promise.allSettled(
       readyCourses.map(async (course) => {
-        const bundleUrl = `./data/${course.id}/bundle.json`;
-        const resp = await fetch(bundleUrl);
+        const bootstrapUrl = `./data/${course.id}/bootstrap.json`;
+        const resp = await fetch(bootstrapUrl);
         if (resp && resp.ok) {
-          await cache.put(bundleUrl, resp);
+          await cache.put(bootstrapUrl, resp);
         }
       })
     );

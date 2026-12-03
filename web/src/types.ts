@@ -60,6 +60,15 @@ export interface Question {
   rubric?: RubricItem[];
 }
 
+export interface QuestionStub {
+  id: string;
+  year: number;
+  chapter: number;
+  method: string;
+  type: QuestionType;
+  score: number;
+}
+
 export interface ExamSection {
   id: string;
   title: string;

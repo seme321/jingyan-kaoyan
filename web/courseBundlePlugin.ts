@@ -14,9 +14,23 @@ interface IndexJson {
   }>;
 }
 
+interface RawPaperJson {
+  year: number;
+  questions?: Array<{
+    id: string;
+    year: number;
+    chapter: number;
+    method: string;
+    type: string;
+    score: number;
+  }>;
+}
+
 /**
- * Emits a single `data/<courseId>/bundle.json` asset per built-in course
- * during client production builds so DataContext can hydrate in 1 HTTP request.
+ * Emits two assets per built-in course during client production builds:
+ * 1. `data/<courseId>/bootstrap.json`: lightweight index + chapters + formulas +
+ *    latest ready paper + compact questionStubs for instant first paint (~110-130 kB).
+ * 2. `data/<courseId>/bundle.json`: full course papers for on-demand multi-year routes.
  */
 export function courseBundlePlugin(): Plugin {
   let publicDir = path.resolve(process.cwd(), 'public');
@@ -51,16 +65,56 @@ export function courseBundlePlugin(): Plugin {
           const index = JSON.parse(fs.readFileSync(indexPath, 'utf8')) as IndexJson;
           const chapters = JSON.parse(fs.readFileSync(chaptersPath, 'utf8'));
           const formulas = JSON.parse(fs.readFileSync(formulasPath, 'utf8'));
-          const papers: Record<number, unknown> = {};
+          const papers: Record<number, RawPaperJson> = {};
 
-          for (const ym of index.availableYears ?? []) {
+          const sortedYears = [...(index.availableYears ?? [])].sort((a, b) => b.year - a.year);
+          let latestYear = 0;
+          let latestPaper: RawPaperJson | null = null;
+          const questionStubs: Array<{
+            id: string;
+            year: number;
+            chapter: number;
+            method: string;
+            type: string;
+            score: number;
+          }> = [];
+
+          for (const ym of sortedYears) {
             if (ym.status !== 'ready') continue;
             const cleanFile = ym.dataFile.replace(/^data\//, '');
             const paperPath = path.join(courseDir, cleanFile);
-            if (fs.existsSync(paperPath)) {
-              papers[ym.year] = JSON.parse(fs.readFileSync(paperPath, 'utf8'));
+            if (!fs.existsSync(paperPath)) continue;
+
+            const paper = JSON.parse(fs.readFileSync(paperPath, 'utf8')) as RawPaperJson;
+            papers[ym.year] = paper;
+            if (!latestPaper) {
+              latestYear = ym.year;
+              latestPaper = paper;
+            }
+            for (const q of paper.questions ?? []) {
+              questionStubs.push({
+                id: q.id,
+                year: q.year ?? ym.year,
+                chapter: q.chapter,
+                method: q.method,
+                type: q.type,
+                score: q.score,
+              });
             }
           }
+
+          this.emitFile({
+            type: 'asset',
+            fileName: `data/${course.id}/bootstrap.json`,
+            source: JSON.stringify({
+              index,
+              chapters,
+              formulas,
+              latestYear,
+              latestPaper,
+              questionStubs,
+            }),
+          });
 
           this.emitFile({
             type: 'asset',

@@ -60,8 +60,17 @@ function getRankGrade(pct: number): { rank: string; label: string } {
 }
 
 export const MockPage: React.FC = () => {
-  const { currentCourse, yearsMeta, papersByYear, allQuestions, chapterMap, resolveCourseAsset } =
-    useData();
+  const {
+    currentCourse,
+    yearsMeta,
+    papersByYear,
+    allQuestions,
+    fullHydrated,
+    chapterMap,
+    resolveCourseAsset,
+    ensureYearLoaded,
+    ensureFullLoaded,
+  } = useData();
   const { state, getRecord, setActiveMock, saveMockAttempt, recordAttempt, trackQuestionReviewed } =
     useStudy();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -70,27 +79,35 @@ export const MockPage: React.FC = () => {
     () => yearsMeta.filter((ym) => ym.status === 'ready'),
     [yearsMeta]
   );
+  const readyYearSet = useMemo(() => new Set(readyYears.map((ym) => ym.year)), [readyYears]);
   const firstReady = readyYears[0]?.year ?? 0;
   const urlYearParam = Number(searchParams.get('year')) || 0;
   const selectedYear =
-    urlYearParam && papersByYear[urlYearParam]
+    urlYearParam && readyYearSet.has(urlYearParam)
       ? urlYearParam
-      : state.activeMock?.year && papersByYear[state.activeMock.year]
+      : state.activeMock?.year && readyYearSet.has(state.activeMock.year)
         ? state.activeMock.year
         : firstReady;
 
   const customPaper = state.activeMock?.customPaper;
   const paper = customPaper ?? papersByYear[selectedYear];
+  const isYearLoading = Boolean(!customPaper && selectedYear && readyYearSet.has(selectedYear) && !paper);
 
   const [paused, setPaused] = useState(false);
   const [finishedAttempt, setFinishedAttempt] = useState<MockAttempt | null>(null);
   const [openSketchIds, setOpenSketchIds] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
-    if (urlYearParam && !papersByYear[urlYearParam] && firstReady) {
+    if (urlYearParam && !readyYearSet.has(urlYearParam) && firstReady) {
       setSearchParams({ year: String(firstReady) }, { replace: true });
     }
-  }, [urlYearParam, papersByYear, firstReady, setSearchParams]);
+  }, [urlYearParam, readyYearSet, firstReady, setSearchParams]);
+
+  useEffect(() => {
+    if (!customPaper && selectedYear && !papersByYear[selectedYear]) {
+      void ensureYearLoaded(selectedYear);
+    }
+  }, [customPaper, selectedYear, papersByYear, ensureYearLoaded]);
 
   useEffect(() => {
     setFinishedAttempt(null);
@@ -134,12 +151,13 @@ export const MockPage: React.FC = () => {
     setActiveMock(fresh);
   };
 
-  const startSmartMock = (preset: SmartMockPreset) => {
-    if (allQuestions.length === 0) return;
+  const startSmartMock = async (preset: SmartMockPreset) => {
+    const pool = fullHydrated ? allQuestions : await ensureFullLoaded();
+    if (pool.length === 0) return;
     const generated = generateSmartMockPaper(
       preset,
       currentCourse,
-      allQuestions,
+      pool,
       papersByYear[selectedYear] ?? papersByYear[firstReady],
       getRecord
     );
@@ -282,6 +300,17 @@ export const MockPage: React.FC = () => {
   }, [finishedAttempt, paper]);
 
   if (!paper) {
+    if (isYearLoading) {
+      return (
+        <div className="page-container">
+          <div className="loading-screen">
+            <Mascot pose="study" size={120} float />
+            <span className="loading-code">SYS // LOADING MOCK PAPER [{selectedYear}]</span>
+            <p>正在按需加载 {selectedYear} 年模考真题卷…</p>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="page-container">
         <div className="empty-state-card">

@@ -9,6 +9,7 @@ import type {
   ExamYearMeta,
   FormulaItem,
   Question,
+  QuestionStub,
 } from '../types';
 import { BRAND } from '../brand';
 import { useWorkshopOptional } from './WorkshopContext';
@@ -31,15 +32,20 @@ const FALLBACK_COURSE: CourseMeta = {
 
 interface DataContextValue {
   loading: boolean;
+  fullHydrated: boolean;
   error: string | null;
   courses: CourseMeta[];
   currentCourse: CourseMeta;
   setCourseId: (courseId: string) => void;
   resolveCourseAsset: (relPath: string) => string;
+  ensureYearLoaded: (year: number) => Promise<ExamPaper | null>;
+  ensureFullLoaded: () => Promise<Question[]>;
   yearsMeta: ExamYearMeta[];
   papersByYear: Record<number, ExamPaper>;
   allQuestions: Question[];
   questionsById: Record<string, Question>;
+  questionIndex: QuestionStub[];
+  questionStubMap: Record<string, QuestionStub>;
   chaptersPayload: ChaptersPayload | null;
   chapters: ChapterInfo[];
   chapterMap: Record<number, ChapterInfo>;
@@ -75,6 +81,21 @@ function normalizeAssetKey(relPath: string): string {
   return relPath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, '');
 }
 
+function toStubsFromPapers(papers: Record<number, ExamPaper>): QuestionStub[] {
+  return Object.values(papers)
+    .sort((a, b) => b.year - a.year)
+    .flatMap((p) =>
+      (p.questions ?? []).map((q) => ({
+        id: q.id,
+        year: q.year ?? p.year,
+        chapter: q.chapter,
+        method: q.method,
+        type: q.type,
+        score: q.score,
+      }))
+    );
+}
+
 export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const workshop = useWorkshopOptional();
   const workshopReady = workshop ? workshop.ready : true;
@@ -88,9 +109,11 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [catalogLoaded, setCatalogLoaded] = useState(false);
 
   const [loading, setLoading] = useState(true);
+  const [fullHydrated, setFullHydrated] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [yearsMeta, setYearsMeta] = useState<ExamYearMeta[]>([]);
   const [papersByYear, setPapersByYear] = useState<Record<number, ExamPaper>>({});
+  const [bootstrapStubs, setBootstrapStubs] = useState<QuestionStub[]>([]);
   const [chaptersPayload, setChaptersPayload] = useState<ChaptersPayload | null>(null);
   const [formulas, setFormulas] = useState<FormulaItem[]>([]);
   const [assetOwnerMap, setAssetOwnerMap] = useState<Record<string, string>>({});
@@ -102,6 +125,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return '';
     }
   });
+
+  const yearsMetaRef = useRef(yearsMeta);
+  yearsMetaRef.current = yearsMeta;
+  const papersByYearRef = useRef(papersByYear);
+  papersByYearRef.current = papersByYear;
+  const fullHydratedRef = useRef(fullHydrated);
+  fullHydratedRef.current = fullHydrated;
+  const examOverlayPapersRef = useRef<Record<number, ExamPaper>>({});
+  const inFlightYearsRef = useRef<Map<string, Promise<ExamPaper | null>>>(new Map());
+  const inFlightFullRef = useRef<Map<string, Promise<Question[]>>>(new Map());
 
   // 0. Non-blocking load of announcements.json
   useEffect(() => {
@@ -195,6 +228,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (nextId === courseIdRef.current) return;
     courseIdRef.current = nextId;
     setLoading(true);
+    setFullHydrated(false);
     setError(null);
     setCourseIdState(nextId);
     try {
@@ -214,14 +248,18 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     document.title = `${BRAND.name} · ${currentCourse.name}`;
   }, [currentCourse]);
 
-  // 2. Load active course's data (built-in + workshop course/exam overlays)
+  // 2. Stage-1 Progressive Bootstrap (fast first paint via bootstrap.json)
   useEffect(() => {
     if (!catalogLoaded || !workshopReady) return;
     if (!courses.some((c) => c.id === courseId)) return;
 
     let cancelled = false;
     setLoading(true);
+    setFullHydrated(false);
     setError(null);
+    inFlightYearsRef.current.clear();
+    inFlightFullRef.current.clear();
+    examOverlayPapersRef.current = {};
 
     const activeWorkshopCoursePack = enabledPacks.find(
       (p) => p.manifest.type === 'course' && p.coursePayload?.course?.id === courseId
@@ -230,13 +268,16 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .filter((p) => p.manifest.type === 'exam' && p.coursePayload?.targetCourseId === courseId)
       .sort((a, b) => a.installedAt.localeCompare(b.installedAt));
 
-    async function loadCourseBundle() {
+    async function loadCourseBootstrap() {
       try {
         let nextYearsMeta: ExamYearMeta[] = [];
         let nextChapters: ChaptersPayload | null = null;
         let nextFormulas: FormulaItem[] = [];
         const loadedPapers: Record<number, ExamPaper> = {};
+        let nextStubs: QuestionStub[] = [];
         const nextAssetOwners: Record<string, string> = {};
+        const overlayPapers: Record<number, ExamPaper> = {};
+        let isAlreadyFull = false;
 
         const recordPaperAssets = (paper: ExamPaper, ownerPackId: string) => {
           for (const q of paper.questions ?? []) {
@@ -263,34 +304,41 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
               dataFile: `papers/${paper.year}.json`,
             });
           }
+          nextStubs = toStubsFromPapers(loadedPapers);
+          isAlreadyFull = true;
         } else {
           const base = `./data/${courseId}`;
-          let hydratedFromBundle = false;
+          let hydratedFromBootstrap = false;
           try {
-            const bundleRes = await fetch(`${base}/bundle.json`);
-            const ct = bundleRes.headers.get('content-type') ?? '';
-            if (bundleRes.ok && ct.includes('application/json')) {
-              const bundle = (await bundleRes.json()) as {
+            const bootRes = await fetch(`${base}/bootstrap.json`);
+            const ct = bootRes.headers.get('content-type') ?? '';
+            if (bootRes.ok && ct.includes('application/json')) {
+              const boot = (await bootRes.json()) as {
                 index?: { availableYears?: ExamYearMeta[] };
                 chapters?: ChaptersPayload;
                 formulas?: { formulas?: FormulaItem[] };
-                papers?: Record<string, ExamPaper>;
+                latestYear?: number;
+                latestPaper?: ExamPaper | null;
+                questionStubs?: QuestionStub[];
               };
-              if (bundle.index && bundle.chapters && bundle.formulas && bundle.papers) {
-                nextYearsMeta = [...(bundle.index.availableYears ?? [])];
-                nextChapters = bundle.chapters;
-                nextFormulas = [...(bundle.formulas.formulas ?? [])];
-                for (const [yrKey, paper] of Object.entries(bundle.papers)) {
-                  loadedPapers[Number(yrKey)] = paper;
+              if (boot.index && boot.chapters && boot.formulas) {
+                nextYearsMeta = [...(boot.index.availableYears ?? [])];
+                nextChapters = boot.chapters;
+                nextFormulas = [...(boot.formulas.formulas ?? [])];
+                if (boot.latestPaper && boot.latestYear) {
+                  loadedPapers[boot.latestYear] = boot.latestPaper;
                 }
-                hydratedFromBundle = true;
+                nextStubs = Array.isArray(boot.questionStubs)
+                  ? boot.questionStubs
+                  : toStubsFromPapers(loadedPapers);
+                hydratedFromBootstrap = true;
               }
             }
           } catch {
-            // Fall back to granular per-file fetches in dev mode
+            // Fall back to granular dev fetches
           }
 
-          if (!hydratedFromBundle) {
+          if (!hydratedFromBootstrap) {
             const [idxRes, chRes, fmRes] = await Promise.all([
               fetch(`${base}/index.json`),
               fetch(`${base}/chapters.json`),
@@ -303,21 +351,23 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
             const chJson = (await chRes.json()) as ChaptersPayload;
             const fmJson = (await fmRes.json()) as { formulas: FormulaItem[] };
 
-            nextYearsMeta = [...(idxJson.availableYears ?? [])];
+            nextYearsMeta = [...(idxJson.availableYears ?? [])].sort((a, b) => b.year - a.year);
             nextChapters = chJson;
             nextFormulas = [...(fmJson.formulas ?? [])];
 
-            const readyYears = nextYearsMeta.filter((y) => y.status === 'ready');
-            await Promise.all(
-              readyYears.map(async (ym) => {
-                const cleanFile = ym.dataFile.replace(/^data\//, '');
-                const pRes = await fetch(`${base}/${cleanFile}`);
-                if (pRes.ok) {
-                  loadedPapers[ym.year] = (await pRes.json()) as ExamPaper;
-                }
-              })
-            );
+            const latestReady = nextYearsMeta.find((y) => y.status === 'ready');
+            if (latestReady) {
+              const cleanFile = latestReady.dataFile.replace(/^data\//, '');
+              const pRes = await fetch(`${base}/${cleanFile}`);
+              if (pRes.ok) {
+                loadedPapers[latestReady.year] = (await pRes.json()) as ExamPaper;
+              }
+            }
+            nextStubs = toStubsFromPapers(loadedPapers);
           }
+
+          const readyYears = nextYearsMeta.filter((y) => y.status === 'ready');
+          isAlreadyFull = readyYears.every((ym) => Boolean(loadedPapers[ym.year]));
         }
 
         // Overlay any enabled incremental exam packs targeting this course
@@ -338,6 +388,7 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
           for (const paper of ep.papers ?? []) {
             loadedPapers[paper.year] = paper;
+            overlayPapers[paper.year] = paper;
             recordPaperAssets(paper, examPack.packId);
             const metaEntry: ExamYearMeta = {
               year: paper.year,
@@ -357,14 +408,25 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
 
+        if (Object.keys(overlayPapers).length > 0) {
+          const overlayYears = new Set(Object.keys(overlayPapers).map(Number));
+          nextStubs = [
+            ...nextStubs.filter((s) => !overlayYears.has(s.year)),
+            ...toStubsFromPapers(overlayPapers),
+          ];
+        }
+
         nextYearsMeta.sort((a, b) => b.year - a.year);
 
         if (!cancelled) {
+          examOverlayPapersRef.current = overlayPapers;
           setYearsMeta(nextYearsMeta);
           setChaptersPayload(nextChapters);
           setFormulas(nextFormulas);
           setPapersByYear(loadedPapers);
+          setBootstrapStubs(nextStubs);
           setAssetOwnerMap(nextAssetOwners);
+          setFullHydrated(isAlreadyFull);
           setLoading(false);
         }
       } catch (err) {
@@ -375,11 +437,129 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    void loadCourseBundle();
+    void loadCourseBootstrap();
     return () => {
       cancelled = true;
     };
   }, [catalogLoaded, workshopReady, courses, courseId, currentCourse.name, currentCourse.subject, enabledPacks]);
+
+  // Stage-2A: Load a single exam year on demand (for /year?year=YYYY and /mock?year=YYYY)
+  const ensureYearLoaded = useCallback(async (year: number): Promise<ExamPaper | null> => {
+    const cid = courseIdRef.current;
+    const existing = papersByYearRef.current[year];
+    if (existing) return existing;
+
+    const ym = yearsMetaRef.current.find((y) => y.year === year && y.status === 'ready');
+    if (!ym) return null;
+
+    const inflightKey = `${cid}:${year}`;
+    const inflight = inFlightYearsRef.current.get(inflightKey);
+    if (inflight) return inflight;
+
+    const promise = (async (): Promise<ExamPaper | null> => {
+      try {
+        const cleanFile = ym.dataFile.replace(/^data\//, '');
+        const res = await fetch(`./data/${cid}/${cleanFile}`);
+        if (!res.ok) return null;
+        const paper = (await res.json()) as ExamPaper;
+        if (courseIdRef.current !== cid) return null;
+
+        setPapersByYear((prev) => {
+          const next = { ...prev, [year]: paper };
+          const allReadyLoaded = yearsMetaRef.current
+            .filter((y) => y.status === 'ready')
+            .every((y) => Boolean(next[y.year]));
+          if (allReadyLoaded) {
+            setFullHydrated(true);
+          }
+          return next;
+        });
+        return paper;
+      } catch {
+        return null;
+      } finally {
+        inFlightYearsRef.current.delete(inflightKey);
+      }
+    })();
+
+    inFlightYearsRef.current.set(inflightKey, promise);
+    return promise;
+  }, []);
+
+  // Stage-2B: Load full multi-year bundle on demand (for /practice, /chapters, /methods, /wrong-book, /progress, /dashboard, Ctrl+K)
+  const ensureFullLoaded = useCallback(async (): Promise<Question[]> => {
+    const cid = courseIdRef.current;
+    if (fullHydratedRef.current) {
+      return Object.values(papersByYearRef.current)
+        .sort((a, b) => b.year - a.year)
+        .flatMap((p) => p.questions);
+    }
+
+    const inflight = inFlightFullRef.current.get(cid);
+    if (inflight) return inflight;
+
+    const promise = (async (): Promise<Question[]> => {
+      try {
+        const base = `./data/${cid}`;
+        const mergedPapers: Record<number, ExamPaper> = { ...papersByYearRef.current };
+        let loadedFromBundle = false;
+
+        try {
+          const bundleRes = await fetch(`${base}/bundle.json`);
+          const ct = bundleRes.headers.get('content-type') ?? '';
+          if (bundleRes.ok && ct.includes('application/json')) {
+            const bundle = (await bundleRes.json()) as {
+              papers?: Record<string, ExamPaper>;
+            };
+            if (bundle.papers) {
+              for (const [yrKey, paper] of Object.entries(bundle.papers)) {
+                mergedPapers[Number(yrKey)] = paper;
+              }
+              loadedFromBundle = true;
+            }
+          }
+        } catch {
+          // Fall back to granular per-year fetches in dev mode
+        }
+
+        if (!loadedFromBundle) {
+          const missingYears = yearsMetaRef.current.filter(
+            (y) => y.status === 'ready' && !mergedPapers[y.year]
+          );
+          await Promise.all(
+            missingYears.map(async (ym) => {
+              const cleanFile = ym.dataFile.replace(/^data\//, '');
+              const pRes = await fetch(`${base}/${cleanFile}`);
+              if (pRes.ok) {
+                mergedPapers[ym.year] = (await pRes.json()) as ExamPaper;
+              }
+            })
+          );
+        }
+
+        // Preserve any workshop exam pack overrides on top
+        for (const [yrKey, overlayPaper] of Object.entries(examOverlayPapersRef.current)) {
+          mergedPapers[Number(yrKey)] = overlayPaper;
+        }
+
+        if (courseIdRef.current !== cid) return [];
+
+        papersByYearRef.current = mergedPapers;
+        fullHydratedRef.current = true;
+        setPapersByYear(mergedPapers);
+        setFullHydrated(true);
+
+        return Object.values(mergedPapers)
+          .sort((a, b) => b.year - a.year)
+          .flatMap((p) => p.questions);
+      } finally {
+        inFlightFullRef.current.delete(cid);
+      }
+    })();
+
+    inFlightFullRef.current.set(cid, promise);
+    return promise;
+  }, []);
 
   const resolveCourseAsset = useCallback(
     (relPath: string): string => {
@@ -423,17 +603,40 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     for (const q of allQuestions) {
       questionsById[q.id] = q;
     }
+
+    const questionIndex: QuestionStub[] =
+      fullHydrated || allQuestions.length >= bootstrapStubs.length
+        ? allQuestions.map((q) => ({
+            id: q.id,
+            year: q.year,
+            chapter: q.chapter,
+            method: q.method,
+            type: q.type,
+            score: q.score,
+          }))
+        : bootstrapStubs;
+
+    const questionStubMap: Record<string, QuestionStub> = {};
+    for (const s of questionIndex) {
+      questionStubMap[s.id] = s;
+    }
+
     return {
       loading,
+      fullHydrated,
       error,
       courses,
       currentCourse,
       setCourseId,
       resolveCourseAsset,
+      ensureYearLoaded,
+      ensureFullLoaded,
       yearsMeta,
       papersByYear,
       allQuestions,
       questionsById,
+      questionIndex,
+      questionStubMap,
       chaptersPayload,
       chapters,
       chapterMap,
@@ -445,13 +648,17 @@ export const DataProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [
     loading,
+    fullHydrated,
     error,
     courses,
     currentCourse,
     setCourseId,
     resolveCourseAsset,
+    ensureYearLoaded,
+    ensureFullLoaded,
     yearsMeta,
     papersByYear,
+    bootstrapStubs,
     chaptersPayload,
     formulas,
     announcements,

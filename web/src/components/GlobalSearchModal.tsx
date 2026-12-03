@@ -65,7 +65,7 @@ function renderHighlighted(text: string, query: string): React.ReactNode {
 }
 
 export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onClose }) => {
-  const { currentCourse, allQuestions, formulas, chapterMap } = useData();
+  const { currentCourse, allQuestions, formulas, chapterMap, fullHydrated } = useData();
   const { getRecord } = useStudy();
   const navigate = useNavigate();
 
@@ -319,7 +319,13 @@ export const GlobalSearchModal: React.FC<GlobalSearchModalProps> = ({ open, onCl
 
         <div className="gsearch-footer">
           <span>
-            <kbd>↑</kbd> <kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 直达 · <kbd>Ctrl+K</kbd> 随时唤起
+            {!fullHydrated
+              ? '正在同步历年全量真题索引…'
+              : (
+                <>
+                  <kbd>↑</kbd> <kbd>↓</kbd> 选择 · <kbd>Enter</kbd> 直达 · <kbd>Ctrl+K</kbd> 随时唤起
+                </>
+              )}
           </span>
         </div>
       </div>

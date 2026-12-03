@@ -26,7 +26,7 @@ import type { Question } from '../types';
 type BrowseMode = 'paper' | 'full' | 'recite';
 
 export const YearPage: React.FC = () => {
-  const { currentCourse, yearsMeta, papersByYear, chapterMap } = useData();
+  const { currentCourse, yearsMeta, papersByYear, chapterMap, ensureYearLoaded } = useData();
   const { getRecord, recordAttempt, toggleFavorite, setQuestionColorTag, trackQuestionReviewed } =
     useStudy();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -37,7 +37,7 @@ export const YearPage: React.FC = () => {
   );
   const firstReady = readyYears[0] ?? 0;
   const urlYearParam = Number(searchParams.get('year')) || 0;
-  const selectedYear = urlYearParam && papersByYear[urlYearParam] ? urlYearParam : firstReady;
+  const selectedYear = urlYearParam && readyYears.includes(urlYearParam) ? urlYearParam : firstReady;
 
   const [mode, setMode] = useState<BrowseMode>('paper');
   const [openIds, setOpenIds] = useState<Record<string, boolean>>({});
@@ -65,12 +65,19 @@ export const YearPage: React.FC = () => {
   }, [selectedYear, currentCourse.id]);
 
   useEffect(() => {
-    if (urlYearParam && !papersByYear[urlYearParam] && firstReady) {
+    if (urlYearParam && !readyYears.includes(urlYearParam) && firstReady) {
       setSearchParams({ year: String(firstReady) }, { replace: true });
     }
-  }, [urlYearParam, papersByYear, firstReady, setSearchParams]);
+  }, [urlYearParam, readyYears, firstReady, setSearchParams]);
+
+  useEffect(() => {
+    if (selectedYear && !papersByYear[selectedYear]) {
+      void ensureYearLoaded(selectedYear);
+    }
+  }, [selectedYear, papersByYear, ensureYearLoaded]);
 
   const paper = papersByYear[selectedYear];
+  const isYearLoading = Boolean(selectedYear && readyYears.includes(selectedYear) && !paper);
 
   const toggleSingle = (qid: string) => {
     const nextOpen = !openIds[qid];
@@ -182,6 +189,13 @@ export const YearPage: React.FC = () => {
       </div>
 
       {!paper ? (
+        isYearLoading ? (
+          <div className="loading-screen">
+            <Mascot pose="study" size={120} float />
+            <span className="loading-code">SYS // LOADING PAPER [{selectedYear}]</span>
+            <p>正在按需加载 {selectedYear} 年真题卷…</p>
+          </div>
+        ) : (
         <div className="empty-state-card">
           <Mascot pose="study" size={140} />
           <h3>「{currentCourse.name}」真题包待导入</h3>
@@ -197,6 +211,7 @@ export const YearPage: React.FC = () => {
             </Link>
           </div>
         </div>
+        )
       ) : (
         <>
           <div className="exam-notice-box">

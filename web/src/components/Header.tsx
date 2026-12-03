@@ -41,7 +41,7 @@ const MATRIX_PATHS = ['/chapters', '/methods', '/dashboard'];
 
 export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenSearch }) => {
   const { state, resolvedTheme, updateSettings } = useStudy();
-  const { courses, currentCourse, setCourseId, questionsById, hasUnreadAnnouncement } = useData();
+  const { courses, currentCourse, setCourseId, questionStubMap, hasUnreadAnnouncement } = useData();
   const companionCtx = useCompanionOptional();
   const { user, syncStatus, syncConflict, repliedAccountInboxCount, openAccountModal } =
     useAccount();
@@ -56,9 +56,9 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSettings, onOpenSearch }) 
   const wrongCount = useMemo(
     () =>
       Object.entries(state.records).filter(
-        ([qid, r]) => r.inWrongBook && Boolean(questionsById[qid])
+        ([qid, r]) => r.inWrongBook && Boolean(questionStubMap[qid])
       ).length,
-    [state.records, questionsById]
+    [state.records, questionStubMap]
   );
 
   const isMatrixActive = MATRIX_PATHS.includes(location.pathname);

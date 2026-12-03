@@ -31,12 +31,28 @@ const CompanionPage = lazy(() => import('./pages/CompanionPage').then((m) => ({ 
 const WorkshopPage = lazy(() => import('./pages/WorkshopPage').then((m) => ({ default: m.WorkshopPage })));
 const GlobalSearchModal = lazy(() => import('./components/GlobalSearchModal'));
 
+const FULL_CORPUS_PATHS = new Set([
+  '/practice',
+  '/chapters',
+  '/methods',
+  '/wrong-book',
+  '/progress',
+  '/dashboard',
+]);
+
 const AppShell: React.FC = () => {
-  const { loading, error, currentCourse } = useData();
+  const { loading, fullHydrated, ensureFullLoaded, error, currentCourse } = useData();
   const { companion, activeMascot } = useCompanion();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const location = useLocation();
+  const needsFullCorpus = FULL_CORPUS_PATHS.has(location.pathname);
+
+  useEffect(() => {
+    if (!loading && (needsFullCorpus || searchOpen) && !fullHydrated) {
+      void ensureFullLoaded();
+    }
+  }, [loading, needsFullCorpus, searchOpen, fullHydrated, ensureFullLoaded]);
 
   useEffect(() => {
     if (!location.search.includes('section=')) {
@@ -64,12 +80,17 @@ const AppShell: React.FC = () => {
       />
       <RouteTransitionHUD />
       <main className="main-content">
-        {loading ? (
+        {loading || (needsFullCorpus && !fullHydrated) ? (
           <div className="loading-screen">
             <Mascot pose="study" size={140} float />
-            <span className="loading-code">SYS // SYNCING COURSE MODULE [{currentCourse.id.toUpperCase()}]</span>
+            <span className="loading-code">
+              {loading
+                ? `SYS // SYNCING COURSE MODULE [${currentCourse.id.toUpperCase()}]`
+                : `SYS // HYDRATING FULL CORPUS [${currentCourse.id.toUpperCase()}]`}
+            </span>
             <p>
-              {companion.applyGlobally ? activeMascot.name : BRAND.mascotName}正在加载「{currentCourse.name}」真题与公式库…
+              {companion.applyGlobally ? activeMascot.name : BRAND.mascotName}正在加载「{currentCourse.name}」
+              {loading ? '真题索引与公式库…' : '历年全量真题库…'}
             </p>
           </div>
         ) : error ? (

@@ -118,7 +118,7 @@ interface StudyContextValue {
 const StudyContext = createContext<StudyContextValue | null>(null);
 
 export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { currentCourse, questionsById } = useData();
+  const { currentCourse, questionsById, questionStubMap } = useData();
   const cid = currentCourse.id;
   const [multi, setMulti] = useState<MultiCourseStudyState>(loadInitialMultiState);
   const multiRef = useRef(multi);
@@ -268,7 +268,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const now = Date.now();
       const prevStatus: MasteryStatus =
         multiRef.current.courses[cid]?.records?.[qid]?.status ?? 'unseen';
-      const q = questionsById[qid];
+      const q = questionsById[qid] ?? questionStubMap[qid];
       const isBigQuestion = q?.type === 'calc' || q?.type === 'proof';
       updateSlice((slice) => {
         const cur = slice.records[qid] ?? { ...EMPTY_RECORD };
@@ -322,7 +322,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isBigQuestion,
       });
     },
-    [cid, emitStudyEvent, questionsById, updateSlice]
+    [cid, emitStudyEvent, questionsById, questionStubMap, updateSlice]
   );
 
   const toggleFavorite = useCallback(
@@ -487,7 +487,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const trackQuestionReviewed = useCallback(
     (qid: string) => {
-      const q = questionsById[qid];
+      const q = questionsById[qid] ?? questionStubMap[qid];
       const isBigQuestion = q?.type === 'calc' || q?.type === 'proof';
       emitStudyEvent({
         type: 'question_reviewed',
@@ -496,7 +496,7 @@ export const StudyProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         isBigQuestion,
       });
     },
-    [cid, emitStudyEvent, questionsById]
+    [cid, emitStudyEvent, questionsById, questionStubMap]
   );
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
