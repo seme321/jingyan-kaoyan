@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  BarChart3,
   Check,
   CheckCheck,
   Eye,
@@ -16,6 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import type {
+  AdminDauResponse,
   AdminGuestbookCounts,
   AdminGuestbookEntry,
   AdminGuestbookTab,
@@ -34,6 +36,9 @@ import {
   saveAdminToken,
   updateAdminGuestbook,
 } from '../utils/guestbook';
+import { fetchAdminDauStats } from '../utils/analytics';
+
+type AdminConsoleTab = AdminGuestbookTab | 'analytics';
 
 interface GuestbookAdminModalProps {
   open: boolean;
@@ -73,10 +78,13 @@ export const GuestbookAdminModal: React.FC<GuestbookAdminModalProps> = ({
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  const [tab, setTab] = useState<AdminGuestbookTab>('pending');
+  const [tab, setTab] = useState<AdminConsoleTab>('pending');
   const [entries, setEntries] = useState<AdminGuestbookEntry[]>([]);
   const [counts, setCounts] = useState<AdminGuestbookCounts>(EMPTY_COUNTS);
   const [listLoading, setListLoading] = useState(false);
+  const [dauData, setDauData] = useState<AdminDauResponse | null>(null);
+  const [dauDays, setDauDays] = useState<14 | 30 | 90>(30);
+  const [dauLoading, setDauLoading] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -134,12 +142,37 @@ export const GuestbookAdminModal: React.FC<GuestbookAdminModalProps> = ({
     [handleUnauthorized]
   );
 
+  const loadDau = useCallback(
+    async (token: string, days: number) => {
+      setDauLoading(true);
+      setActionFeedback(null);
+      const res = await fetchAdminDauStats(token, days);
+      setDauLoading(false);
+      if (!res.ok) {
+        if (res.status === 401) {
+          handleUnauthorized('登录凭据已失效，请重新输入站长管理口令。');
+        } else {
+          setActionFeedback({ ok: false, text: res.error });
+        }
+        return false;
+      }
+      setAuthed(true);
+      setAuthError(null);
+      setDauData(res.data);
+      return true;
+    },
+    [handleUnauthorized]
+  );
+
   useEffect(() => {
     if (!open) return;
-    if (activeToken) {
+    if (!activeToken) return;
+    if (tab === 'analytics') {
+      void loadDau(activeToken, dauDays);
+    } else {
       void loadTab(activeToken, tab);
     }
-  }, [open, activeToken, tab, loadTab]);
+  }, [open, activeToken, tab, dauDays, loadTab, loadDau]);
 
   if (!open) return null;
 
@@ -152,7 +185,8 @@ export const GuestbookAdminModal: React.FC<GuestbookAdminModalProps> = ({
     }
     setAuthLoading(true);
     setAuthError(null);
-    const res = await fetchAdminGuestbook(trimmed, tab);
+    const initialGuestbookTab: AdminGuestbookTab = tab === 'analytics' ? 'pending' : tab;
+    const res = await fetchAdminGuestbook(trimmed, initialGuestbookTab);
     setAuthLoading(false);
     if (!res.ok) {
       setAuthError(res.status === 401 ? '管理口令不正确，请核对后重试。' : res.error);
@@ -172,6 +206,7 @@ export const GuestbookAdminModal: React.FC<GuestbookAdminModalProps> = ({
     setAuthed(false);
     setEntries([]);
     setCounts(EMPTY_COUNTS);
+    setDauData(null);
     setActionFeedback(null);
     setAuthError(null);
   };
@@ -199,7 +234,9 @@ export const GuestbookAdminModal: React.FC<GuestbookAdminModalProps> = ({
       }
       return false;
     }
-    await loadTab(activeToken, tab);
+    if (tab !== 'analytics') {
+      await loadTab(activeToken, tab);
+    }
     setActionFeedback({ ok: true, text: successText });
     return true;
   };
@@ -219,7 +256,9 @@ export const GuestbookAdminModal: React.FC<GuestbookAdminModalProps> = ({
       }
       return;
     }
-    await loadTab(activeToken, tab);
+    if (tab !== 'analytics') {
+      await loadTab(activeToken, tab);
+    }
     setActionFeedback({ ok: true, text: '已永久删除该条留言。' });
   };
 
@@ -279,11 +318,16 @@ export const GuestbookAdminModal: React.FC<GuestbookAdminModalProps> = ({
     setActionFeedback({ ok: true, text: '官方留言已直接发布到公开留言板！' });
   };
 
-  const tabItems: Array<{ id: AdminGuestbookTab; label: string; count: string }> = [
+  const tabItems: Array<{ id: AdminConsoleTab; label: string; count: string }> = [
     { id: 'pending', label: '待审核公开', count: String(counts.pendingPublic) },
     { id: 'inbox', label: '私密投稿箱', count: `${counts.pendingInbox}/${counts.inboxAll}` },
     { id: 'approved', label: '已公开', count: String(counts.approved) },
     { id: 'rejected', label: '已驳回', count: String(counts.rejected) },
+    {
+      id: 'analytics',
+      label: '日活统计',
+      count: dauData ? `今日 ${dauData.summary.todayDau}` : 'DAU',
+    },
   ];
 
   return (
@@ -360,10 +404,17 @@ export const GuestbookAdminModal: React.FC<GuestbookAdminModalProps> = ({
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => void loadTab(activeToken, tab)}
-                  disabled={listLoading}
+                  onClick={() => {
+                    if (tab === 'analytics') {
+                      void loadDau(activeToken, dauDays);
+                    } else {
+                      void loadTab(activeToken, tab);
+                    }
+                  }}
+                  disabled={tab === 'analytics' ? dauLoading : listLoading}
                 >
-                  <RefreshCw size={13} /> {listLoading ? '刷新中…' : '刷新'}
+                  <RefreshCw size={13} />{' '}
+                  {(tab === 'analytics' ? dauLoading : listLoading) ? '刷新中…' : '刷新'}
                 </button>
                 <button
                   type="button"
@@ -462,6 +513,122 @@ export const GuestbookAdminModal: React.FC<GuestbookAdminModalProps> = ({
               </div>
             )}
 
+            {tab === 'analytics' ? (
+              <div className="dau-admin-panel">
+                <div className="dau-panel-head">
+                  <div className="dau-panel-title">
+                    <BarChart3 size={15} />
+                    <span>精确无采样每日活跃统计（游客 + 登录用户 · 北京时间 UTC+8）</span>
+                  </div>
+                  <div className="dau-range-group">
+                    {([14, 30, 90] as const).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        className={`gb-filter-chip ${dauDays === d ? 'active' : ''}`}
+                        onClick={() => setDauDays(d)}
+                      >
+                        近 {d} 天
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {dauLoading && !dauData ? (
+                  <div className="empty-mini">正在加载 D1 日活统计…</div>
+                ) : dauData ? (
+                  <>
+                    <div className="dau-summary-grid">
+                      <div className="dau-stat-card">
+                        <span className="dau-stat-label">今日活跃人数</span>
+                        <strong className="dau-stat-value">{dauData.summary.todayDau}</strong>
+                        <span className="dau-stat-sub">{dauData.today}</span>
+                      </div>
+                      <div className="dau-stat-card">
+                        <span className="dau-stat-label">昨日活跃人数</span>
+                        <strong className="dau-stat-value">{dauData.summary.yesterdayDau}</strong>
+                        <span className="dau-stat-sub">前一日去重 DAU</span>
+                      </div>
+                      <div className="dau-stat-card">
+                        <span className="dau-stat-label">近 7 天日均</span>
+                        <strong className="dau-stat-value">{dauData.summary.avg7dDau}</strong>
+                        <span className="dau-stat-sub">
+                          近 {dauData.rangeDays} 天日均 {dauData.summary.avgRangeDau}
+                        </span>
+                      </div>
+                      <div className="dau-stat-card">
+                        <span className="dau-stat-label">累计独立访客 / 注册</span>
+                        <strong className="dau-stat-value">
+                          {dauData.summary.totalUniqueVisitors}
+                        </strong>
+                        <span className="dau-stat-sub">
+                          云端账号 {dauData.summary.totalRegisteredUsers}（今日 +{dauData.summary.todayNewUsers}）
+                        </span>
+                      </div>
+                    </div>
+
+                    {dauData.daily.length === 0 ? (
+                      <div className="empty-mini">
+                        精确日活埋点刚刚上线，尚无历史记录，稍后刷新即可看到实时访客数据 ✨
+                      </div>
+                    ) : (
+                      <div className="dau-table-wrap">
+                        <table className="dau-table">
+                          <thead>
+                            <tr>
+                              <th>日期</th>
+                              <th>总活跃 (DAU)</th>
+                              <th>登录账号</th>
+                              <th>游客</th>
+                              <th>河海 / 扬大</th>
+                              <th>新注册</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {(() => {
+                              const maxDau = Math.max(1, ...dauData.daily.map((x) => x.dau));
+                              return dauData.daily.map((row) => (
+                                <tr key={row.day}>
+                                  <td className="dau-mono">{row.day}</td>
+                                  <td>
+                                    <div className="dau-bar-cell">
+                                      <strong className="dau-mono">{row.dau}</strong>
+                                      <div className="dau-bar-track">
+                                        <div
+                                          className="dau-bar-fill"
+                                          style={{
+                                            width: `${Math.max(4, Math.round((row.dau / maxDau) * 100))}%`,
+                                          }}
+                                        />
+                                      </div>
+                                    </div>
+                                  </td>
+                                  <td className="dau-mono">{row.loggedInUsers}</td>
+                                  <td className="dau-mono">{row.guestVisitors}</td>
+                                  <td className="dau-mono">
+                                    {row.hhuUsers} / {row.yzuUsers}
+                                  </td>
+                                  <td className="dau-mono">
+                                    {row.newUsers > 0 ? `+${row.newUsers}` : '0'}
+                                  </td>
+                                </tr>
+                              ));
+                            })()}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    <p className="dau-privacy-note">
+                      口径说明：基于浏览器随机匿名标识与服务端单向加盐 SHA-256 去重（不存储明文
+                      IP），按北京时间自然日统计；校园网同出口 IP 下的不同设备可精准区分，同一设备单日刷新仅计
+                      1 人。
+                    </p>
+                  </>
+                ) : (
+                  <div className="empty-mini">暂无统计数据</div>
+                )}
+              </div>
+            ) : (
             <div className="gb-admin-list">
               {listLoading && entries.length === 0 ? (
                 <div className="empty-mini">正在加载数据库记录…</div>
@@ -744,6 +911,7 @@ export const GuestbookAdminModal: React.FC<GuestbookAdminModalProps> = ({
                 })
               )}
             </div>
+            )}
           </div>
         )}
       </div>

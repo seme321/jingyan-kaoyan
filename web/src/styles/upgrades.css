@@ -1255,3 +1255,136 @@ html[data-theme='light'] .roi-gain-badge {
     color: #111827 !important;
   }
 }
+
+
+/* ========== Admin DAU Analytics Panel ========== */
+.dau-admin-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.dau-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.dau-panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.dau-range-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.dau-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+@media (max-width: 720px) {
+  .dau-summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.dau-stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.7rem 0.8rem;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+}
+
+.dau-stat-label {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.dau-stat-value {
+  font-family: var(--font-mono);
+  font-size: 1.35rem;
+  line-height: 1.15;
+  color: var(--primary);
+}
+
+.dau-stat-sub {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.dau-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+}
+
+.dau-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.dau-table th,
+.dau-table td {
+  padding: 0.5rem 0.65rem;
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.dau-table th {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: var(--bg-input);
+}
+
+.dau-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.dau-mono {
+  font-family: var(--font-mono);
+}
+
+.dau-bar-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 110px;
+}
+
+.dau-bar-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  overflow: hidden;
+}
+
+.dau-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+}
+
+.dau-privacy-note {
+  margin: 0;
+  font-size: 0.73rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}

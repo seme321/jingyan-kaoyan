@@ -17,5 +17,7 @@ export const BRAND = {
   authApiUrl: '/api/auth',
   /** Cloudflare Workers + D1 云端数据同步与私密投递箱接口 */
   accountApiUrl: '/api/account',
+  /** Cloudflare Workers + D1 隐私友好日活统计接口 */
+  analyticsApiUrl: '/api/analytics',
   backupPrefix: '鲸研考研_学习记录全量备份',
 } as const;

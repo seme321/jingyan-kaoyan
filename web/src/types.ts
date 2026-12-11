@@ -524,6 +524,34 @@ export interface AdminGuestbookCounts {
   rejected: number;
 }
 
+export interface AdminDauDayItem {
+  day: string;
+  dau: number;
+  loggedInUsers: number;
+  guestVisitors: number;
+  hits: number;
+  hhuUsers: number;
+  yzuUsers: number;
+  newUsers: number;
+}
+
+export interface AdminDauSummary {
+  todayDau: number;
+  yesterdayDau: number;
+  avg7dDau: number;
+  avgRangeDau: number;
+  totalUniqueVisitors: number;
+  totalRegisteredUsers: number;
+  todayNewUsers: number;
+}
+
+export interface AdminDauResponse {
+  rangeDays: number;
+  today: string;
+  summary: AdminDauSummary;
+  daily: AdminDauDayItem[];
+}
+
 export type WorkshopPackType = 'course' | 'exam' | 'character';
 export type CharacterUnlockMode = 'direct' | 'gacha';
 export type WorkshopStorageMode = 'd1' | 'url';

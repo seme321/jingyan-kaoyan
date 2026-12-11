@@ -3,8 +3,9 @@ import { HashRouter, Link, Navigate, Route, Routes, useLocation } from 'react-ro
 import { DataProvider, useData } from './context/DataContext';
 import { StudyProvider } from './context/StudyContext';
 import { CompanionProvider, useCompanion } from './context/CompanionContext';
-import { AccountProvider } from './context/AccountContext';
+import { AccountProvider, useAccount } from './context/AccountContext';
 import { WorkshopProvider } from './context/WorkshopContext';
+import { reportDailyActive } from './utils/analytics';
 import { Header } from './components/Header';
 import { SettingsModal } from './components/SettingsModal';
 import { AccountModal } from './components/AccountModal';
@@ -43,10 +44,16 @@ const FULL_CORPUS_PATHS = new Set([
 const AppShell: React.FC = () => {
   const { loading, fullHydrated, ensureFullLoaded, error, currentCourse } = useData();
   const { companion, activeMascot } = useCompanion();
+  const { user, authLoading } = useAccount();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const location = useLocation();
   const needsFullCorpus = FULL_CORPUS_PATHS.has(location.pathname);
+
+  useEffect(() => {
+    if (loading || authLoading || !currentCourse?.id) return;
+    void reportDailyActive(currentCourse.id, Boolean(user));
+  }, [loading, authLoading, currentCourse?.id, user]);
 
   useEffect(() => {
     if (!loading && (needsFullCorpus || searchOpen) && !fullHydrated) {
